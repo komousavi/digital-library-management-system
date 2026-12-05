@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'login_screen.dart';
+import '../widgets/app_header.dart';
+
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -126,157 +129,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
           ),
         ),
       ],
-    );
-  }
-
-  Widget _buildHeader(bool isWide) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 18),
-      decoration: const BoxDecoration(
-        color: Color(0xFFFFFEFA),
-        border: Border(bottom: BorderSide(color: Color(0xFFE6E3D8))),
-      ),
-      child: isWide
-          ? Row(
-              children: [
-                // Logo
-                InkWell(
-                  onTap: () {},
-                  child: Row(
-                    children: [
-                      Icon(Icons.menu_book_rounded, color: green, size: 36),
-                      const SizedBox(width: 10),
-                      Text(
-                        'کتابخانه دیجیتال',
-                        style: TextStyle(
-                          color: green,
-                          fontSize: 21,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-                //const Spacer(),
-                const SizedBox(width: 30),
-
-                // Navigation links
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _headerLink('خانه'),
-                    const SizedBox(width: 20),
-                    _headerLink('مرور کتاب‌ها'),
-                  ],
-                ),
-
-                //const Spacer(),
-                const SizedBox(width: 40),
-
-                // Search
-                SizedBox(
-                  width: 220,
-                  height: 42,
-                  child: TextField(
-                    textAlign: TextAlign.right,
-                    decoration: InputDecoration(
-                      hintText: 'جست‌وجو ',
-                      prefixIcon: Icon(Icons.search, color: green),
-                      filled: true,
-                      fillColor: const Color(0xFFFFFDF8),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                      ),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        borderSide: BorderSide.none,
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        borderSide: const BorderSide(color: Color(0xFFE0DDD2)),
-                      ),
-                    ),
-                  ),
-                ),
-
-                //const SizedBox(width: 60),
-                const Spacer(),
-
-                OutlinedButton(
-                  onPressed: () {},
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: green,
-                    side: BorderSide(color: green),
-                    padding: const EdgeInsets.symmetric(horizontal: 18),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  child: const Text('ورود'),
-                ),
-
-                const SizedBox(width: 8),
-                // Sign up
-                ElevatedButton(
-                  onPressed: () {},
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: green,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(horizontal: 18),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  child: const Text('ثبت‌نام'),
-                ),
-
-                const SizedBox(width: 25),
-
-                // Subscription
-                OutlinedButton(
-                  onPressed: () {},
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: Colors.white,
-                    backgroundColor: Color(0xff98a869),
-                    side: BorderSide(color: green),
-                    padding: const EdgeInsets.symmetric(horizontal: 18),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  child: const Text('خرید اشتراک'),
-                ),
-
-                const SizedBox(width: 20),
-              ],
-            )
-          : Row(
-              children: [
-                Icon(Icons.menu, color: green, size: 28),
-                const Spacer(),
-                Text(
-                  'کتابخانه دیجیتال',
-                  style: TextStyle(
-                    color: green,
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Icon(Icons.menu_book_rounded, color: green, size: 28),
-              ],
-            ),
-    );
-  }
-
-  Widget _headerLink(String title) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 10),
-      child: Text(
-        title,
-        style: const TextStyle(fontSize:16, color: Color(0xFF444444)),
-      ),
     );
   }
 
@@ -432,7 +284,14 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 style: TextStyle(color: Colors.grey[700]),
               ),
               TextButton(
-                onPressed: () {},
+                onPressed: () {
+                  Navigator.pushReplacement(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => const LoginScreen(),
+                    ),
+                  );
+                },
                 child: Text(
                   'ورود',
                   style: TextStyle(color: green, fontWeight: FontWeight.bold),
@@ -487,8 +346,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
             return SingleChildScrollView(
               child: Column(
                 children: [
-                  _buildHeader(isWide),
-
+                  AppHeader(isWide: isWide),
                   Container(
                     width: double.infinity,
                     constraints: const BoxConstraints(maxWidth: 1150),

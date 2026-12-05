@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'screens/register_screen.dart';
+import 'screens/login_screen.dart';
 
 void main() {
   runApp(const MyApp());
@@ -19,7 +20,8 @@ class MyApp extends StatelessWidget {
           seedColor: const Color(0xFF315C46),
         ),
       ),
-      home: const RegisterScreen(),
+      //home: const RegisterScreen(),
+      home: const LoginScreen(),
     );
   }
 }
