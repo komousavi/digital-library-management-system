@@ -81,3 +81,94 @@ class HomeApiTests(APITestCase):
         item = self.client.get(URL).json()["latest"][0]
         self.assertNotIn("status", item)
         self.assertNotIn("access_policy", item)
+
+
+class CategoryListApiTests(APITestCase):
+    URL = "/api/categories/"
+
+    def setUp(self):
+        self.client.force_authenticate(User.objects.create_user("ali", password="Pass12345!"))
+
+    def test_requires_login(self):
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.get(self.URL).status_code, 401)
+
+    def test_lists_categories(self):
+        Category.objects.create(name="History")
+        Category.objects.create(name="Art")
+        names = [c["name"] for c in self.client.get(self.URL).json()]
+        self.assertEqual(names, ["Art", "History"])  # alphabetical
+
+    def test_empty_list(self):
+        self.assertEqual(self.client.get(self.URL).json(), [])
+
+
+class ResourceListApiTests(APITestCase):
+    URL = "/api/resources/"
+
+    def setUp(self):
+        self.client.force_authenticate(User.objects.create_user("ali", password="Pass12345!"))
+
+    def test_requires_login(self):
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.get(self.URL).status_code, 401)
+
+    def test_invalid_token_is_rejected(self):
+        self.client.force_authenticate(None)
+        r = self.client.get(self.URL, HTTP_AUTHORIZATION="Bearer not-a-real-token")
+        self.assertEqual(r.status_code, 401)
+
+    def test_empty_list_is_ok(self):
+        data = self.client.get(self.URL).json()
+        self.assertEqual(data["count"], 0)
+        self.assertEqual(data["results"], [])
+
+    def test_hides_draft_archived_and_restricted(self):
+        make("ok")
+        make("draft", status=Resource.Status.DRAFT)
+        make("old", status=Resource.Status.ARCHIVED)
+        make("secret", access_policy=Resource.Access.RESTRICTED)
+        data = self.client.get(self.URL).json()
+        self.assertEqual(titles(data["results"]), ["ok"])
+        self.assertEqual(data["count"], 1)  # count must not leak hidden items
+
+    def test_guest_cannot_see_registered_only_but_member_can(self):
+        make("members", access_policy=Resource.Access.REGISTERED)
+        self.assertEqual(self.client.get(self.URL).json()["count"], 1)
+
+    def test_pagination(self):
+        for i in range(5):
+            make(f"book{i}")
+        data = self.client.get(self.URL, {"page_size": 2}).json()
+        self.assertEqual(data["count"], 5)
+        self.assertEqual(len(data["results"]), 2)
+        self.assertIsNotNone(data["next"])
+        last = self.client.get(self.URL, {"page_size": 2, "page": 3}).json()
+        self.assertEqual(len(last["results"]), 1)
+
+    def test_page_out_of_range_returns_404(self):
+        make("one")
+        self.assertEqual(self.client.get(self.URL, {"page": 99}).status_code, 404)
+
+    def test_order_is_newest_first_and_stable(self):
+        make("a")
+        make("b")
+        make("c")
+        self.assertEqual(titles(self.client.get(self.URL).json()["results"]), ["c", "b", "a"])
+
+    def test_filter_by_category(self):
+        cat = Category.objects.create(name="History")
+        make("in", category=cat)
+        make("out")
+        data = self.client.get(self.URL, {"category": cat.id}).json()
+        self.assertEqual(titles(data["results"]), ["in"])
+
+    def test_bad_category_value_returns_400(self):
+        r = self.client.get(self.URL, {"category": "abc"})
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("category", r.json())
+
+    def test_unknown_category_returns_empty_list(self):
+        make("x")
+        data = self.client.get(self.URL, {"category": 9999}).json()
+        self.assertEqual(data["results"], [])
