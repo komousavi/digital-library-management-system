@@ -24,8 +24,13 @@ class HomeApiTests(APITestCase):
     def login(self):
         self.client.force_authenticate(self.user)
 
-    def test_requires_login(self):
-        self.assertEqual(self.client.get(URL).status_code, 401)
+    def test_guest_can_open_home(self):
+        self.assertEqual(self.client.get(URL).status_code, 200)
+
+    def test_guest_sees_only_public(self):
+        make("pub")
+        make("members", access_policy=Resource.Access.REGISTERED)
+        self.assertEqual(titles(self.client.get(URL).json()["latest"]), ["pub"])
 
     def test_empty_database_returns_empty_lists(self):
         self.login()
@@ -89,9 +94,9 @@ class CategoryListApiTests(APITestCase):
     def setUp(self):
         self.client.force_authenticate(User.objects.create_user("ali", password="Pass12345!"))
 
-    def test_requires_login(self):
+    def test_guest_can_list_categories(self):
         self.client.force_authenticate(None)
-        self.assertEqual(self.client.get(self.URL).status_code, 401)
+        self.assertEqual(self.client.get(self.URL).status_code, 200)
 
     def test_lists_categories(self):
         Category.objects.create(name="History")
@@ -109,9 +114,13 @@ class ResourceListApiTests(APITestCase):
     def setUp(self):
         self.client.force_authenticate(User.objects.create_user("ali", password="Pass12345!"))
 
-    def test_requires_login(self):
+    def test_guest_sees_only_public_resources(self):
         self.client.force_authenticate(None)
-        self.assertEqual(self.client.get(self.URL).status_code, 401)
+        make("pub")
+        make("members", access_policy=Resource.Access.REGISTERED)
+        data = self.client.get(self.URL).json()
+        self.assertEqual(titles(data["results"]), ["pub"])
+        self.assertEqual(data["count"], 1)
 
     def test_invalid_token_is_rejected(self):
         self.client.force_authenticate(None)
