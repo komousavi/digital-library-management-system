@@ -8,10 +8,10 @@ class AppHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return _buildHeader(isWide);
+    return _buildHeader(context, isWide);
   }
 
-  Widget _buildHeader(bool isWide) {
+  Widget _buildHeader(BuildContext context, bool isWide) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 18),
       decoration: BoxDecoration(
@@ -23,7 +23,13 @@ class AppHeader extends StatelessWidget {
               children: [
                 // Logo
                 InkWell(
-                  onTap: () {},
+                  onTap: () {
+                    Navigator.pushNamedAndRemoveUntil(
+                      context,
+                      '/',
+                      (route) => false,
+                    );
+                  },
                   child: Row(
                     children: [
                       Icon(
@@ -43,7 +49,6 @@ class AppHeader extends StatelessWidget {
                     ],
                   ),
                 ),
-
                 //const Spacer(),
                 const SizedBox(width: 30),
 
@@ -51,9 +56,9 @@ class AppHeader extends StatelessWidget {
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    _headerLink('خانه'),
+                    _headerLink(context, 'خانه'),
                     const SizedBox(width: 20),
-                    _headerLink('مرور کتاب‌ها'),
+                    _headerLink(context, 'مرور کتاب‌ها'),
                   ],
                 ),
 
@@ -90,7 +95,9 @@ class AppHeader extends StatelessWidget {
                 const Spacer(),
 
                 OutlinedButton(
-                  onPressed: () {},
+                  onPressed: () {
+                    Navigator.pushNamed(context, '/login');
+                  },
                   style: OutlinedButton.styleFrom(
                     foregroundColor: AppColors.green,
                     side: BorderSide(color: AppColors.green),
@@ -105,7 +112,9 @@ class AppHeader extends StatelessWidget {
                 const SizedBox(width: 8),
                 // Sign up
                 ElevatedButton(
-                  onPressed: () {},
+                  onPressed: () {
+                    Navigator.pushNamed(context, '/register');
+                  },
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.green,
                     foregroundColor: Colors.white,
@@ -156,13 +165,27 @@ class AppHeader extends StatelessWidget {
     );
   }
 
-  Widget _headerLink(String title) {
+  Widget _headerLink(BuildContext context, String title) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 10),
-      child: Text(
-        title,
-        style: const TextStyle(fontSize: 16, color: AppColors.text),
-      ),
+      child: title == 'خانه'
+          ? InkWell(
+              onTap: () {
+                Navigator.pushNamedAndRemoveUntil(
+                  context,
+                  '/',
+                  (route) => false,
+                );
+              },
+              child: Text(
+                title,
+                style: const TextStyle(fontSize: 16, color: AppColors.text),
+              ),
+            )
+          : Text(
+              title,
+              style: const TextStyle(fontSize: 16, color: AppColors.text),
+            ),
     );
   }
 }
