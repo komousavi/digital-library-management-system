@@ -1,3 +1,4 @@
+import '../models/category.dart';
 import 'package:flutter/material.dart';
 import '../constants/app_colors.dart';
 import '../widgets/app_header.dart';
@@ -5,6 +6,7 @@ import '../widgets/layered_card.dart';
 import '../widgets/book_card.dart';
 import '../models/home_response.dart';
 import '../services/home_services.dart';
+import '../models/resource.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -18,6 +20,15 @@ class _HomeScreenState extends State<HomeScreen> {
 
   final HomeService _homeService = HomeService();
   late Future<HomeResponse> _homeDataFuture;
+  final List<Color> categoryColors = [
+    const Color(0xFFB6C79E),
+    const Color(0xFFA8C5C0),
+    const Color(0xFFD8B98C),
+    const Color(0xFFC5B4D6),
+    const Color(0xFFD9B7A8),
+    const Color(0xFFB8B4D3),
+    const Color(0xFFD5C58F),
+  ];
 
   Widget _buildHomeContent(bool isWide) {
     return FutureBuilder<HomeResponse>(
@@ -28,12 +39,15 @@ class _HomeScreenState extends State<HomeScreen> {
             child: CircularProgressIndicator(color: AppColors.green),
           );
         }
-
         if (snapshot.hasError) {
           return Center(
             child: Column(
               children: [
                 const Text('دریافت اطلاعات صفحه اصلی ناموفق بود.'),
+                Text(
+                  snapshot.error.toString(),
+                  textDirection: TextDirection.ltr,
+                ),
                 const SizedBox(height: 10),
                 TextButton(
                   onPressed: () {
@@ -47,41 +61,35 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           );
         }
-
         final homeData = snapshot.data!;
-
         return Column(
           children: [
-            _buildLatestBooksSection(),
-            _buildCategoriesSection(isWide),
+            _buildLatestBooksSection(homeData.latest),
+            _buildCategoriesSection(homeData.categories, isWide),
           ],
         );
       },
     );
   }
 
-  Widget _buildSelectedCategoryPanel(bool isWide) {
-    final categories = [
-      {'title': 'ادبیات', 'color': const Color(0xFFB6C79E)},
-      {'title': 'علوم کامپیوتر', 'color': const Color(0xFFA8C5C0)},
-      {'title': 'تاریخ', 'color': const Color(0xFFD8B98C)},
-      {'title': 'روان‌شناسی', 'color': const Color(0xFFC5B4D6)},
-      {'title': 'هنر و معماری', 'color': const Color(0xFFD9B7A8)},
-      {'title': 'فلسفه', 'color': const Color(0xFFB8B4D3)},
-      {'title': 'کسب‌وکار و مدیریت', 'color': const Color(0xFFD5C58F)},
-    ];
+  Widget _buildSelectedCategoryPanel(List<Category> categories, bool isWide) {
+    if (categories.isEmpty) {
+      return const Center(
+        child: Text('هنوز دسته‌بندی‌ای برای نمایش وجود ندارد.'),
+      );
+    }
 
     final selectedCategory = categories[selectedCategoryIndex];
-
     return LayeredCard(
       isWide: isWide,
-      backingColor: selectedCategory['color'] as Color,
+      backingColor:
+          categoryColors[selectedCategoryIndex % categoryColors.length],
       padding: const EdgeInsets.all(28),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'کتاب‌های ${selectedCategory['title']}',
+            'کتاب‌های ${selectedCategory.name}',
             style: const TextStyle(
               fontSize: 24,
               fontWeight: FontWeight.bold,
@@ -90,15 +98,10 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
 
           const SizedBox(height: 30),
-
           _buildCategoryCollectionRow('تازه‌ترین کتاب‌ها'),
-
           const SizedBox(height: 30),
-
           _buildCategoryCollectionRow('محبوب‌ترین کتاب‌ها'),
-
           const SizedBox(height: 30),
-
           _buildCategoryCollectionRow('مجموعه پیشنهادی'),
         ],
       ),
@@ -188,9 +191,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 Icon(Icons.arrow_forward_rounded, color: AppColors.green),
               ],
             ),
-
             const SizedBox(height: 14),
-
             Text(
               title,
               style: const TextStyle(
@@ -199,9 +200,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 color: AppColors.darkGreen,
               ),
             ),
-
             const SizedBox(height: 8),
-
             Text(
               subtitle,
               style: const TextStyle(
@@ -215,7 +214,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildLatestBooksSection() {
+  Widget _buildLatestBooksSection(List<Resource> books) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -230,7 +229,6 @@ class _HomeScreenState extends State<HomeScreen> {
                 color: AppColors.darkGreen,
               ),
             ),
-
             TextButton(
               onPressed: () {},
               child: const Text(
@@ -243,85 +241,44 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ],
         ),
-
         const SizedBox(height: 20),
+        if (books.isEmpty)
+          const Center(
+            child: Padding(
+              padding: EdgeInsets.all(20),
+              child: Text('هنوز کتابی برای نمایش وجود ندارد.'),
+            ),
+          )
+        else
+          SizedBox(
+            height: 260,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: books.length,
+              separatorBuilder: (context, index) => const SizedBox(width: 20),
+              itemBuilder: (context, index) {
+                final book = books[index];
 
-        SizedBox(
-          height: 260,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            itemCount: 10,
-            separatorBuilder: (context, index) => const SizedBox(width: 20),
-            itemBuilder: (context, index) {
-              return const BookCard(
-                title: 'عنوان کتاب',
-                author: 'نام نویسنده',
-                language: 'فارسی',
-                isPublic: true,
-              );
-            },
+                return BookCard(
+                  title: book.title,
+                  author: book.authors.isEmpty
+                      ? 'نام نویسنده ثبت نشده'
+                      : book.authors,
+                  language: book.language.isEmpty ? 'نامشخص' : book.language,
+                  isPublic: true,
+                );
+              },
+            ),
           ),
-        ),
       ],
     );
   }
 
-  Widget _buildBookCard() {
-    return SizedBox(
-      width: 150,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Container(
-              width: double.infinity,
-              decoration: BoxDecoration(
-                color: AppColors.iconBackground,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppColors.border),
-              ),
-              child: const Center(
-                child: Icon(
-                  Icons.menu_book_rounded,
-                  size: 55,
-                  color: AppColors.green,
-                ),
-              ),
-            ),
-          ),
-
-          const SizedBox(height: 12),
-
-          const Text(
-            'عنوان کتاب',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.bold,
-              color: AppColors.darkGreen,
-            ),
-          ),
-
-          const SizedBox(height: 5),
-
-          const Text(
-            'نام نویسنده',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 13, color: AppColors.secondaryText),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildCategoriesSection(bool isWide) {
+  Widget _buildCategoriesSection(List<Category> categories, bool isWide) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const SizedBox(height: 45),
-
         const Text(
           'دسته‌بندی کتاب‌ها',
           style: TextStyle(
@@ -330,69 +287,27 @@ class _HomeScreenState extends State<HomeScreen> {
             color: AppColors.darkGreen,
           ),
         ),
-
         const SizedBox(height: 20),
-
         SizedBox(
           height: 230,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
-            itemCount: 7,
+            itemCount: categories.length,
             separatorBuilder: (context, index) => const SizedBox(width: 16),
             itemBuilder: (context, index) {
-              return _buildCategoryCard(index, isWide);
+              return _buildCategoryCard(categories[index], index, isWide);
             },
           ),
         ),
         const SizedBox(height: 35),
-        _buildSelectedCategoryPanel(isWide),
+        _buildSelectedCategoryPanel(categories, isWide),
       ],
     );
   }
 
-  Widget _buildCategoryCard(int index, bool isWide) {
-    final categories = [
-      {
-        'title': 'ادبیات',
-        'description': 'سفری به دنیای داستان‌ها و شعرها',
-        'color': const Color(0xFFB6C79E),
-      },
-      {
-        'title': 'علوم کامپیوتر',
-        'description': 'دانش، فناوری و دنیای دیجیتال',
-        'color': const Color(0xFFA8C5C0),
-      },
-      {
-        'title': 'تاریخ',
-        'description': 'روایت تمدن‌ها و گذشته انسان',
-        'color': const Color(0xFFD8B98C),
-      },
-      {
-        'title': 'روان‌شناسی',
-        'description': 'شناخت ذهن و رفتار انسان',
-        'color': const Color(0xFFC5B4D6),
-      },
-      {
-        'title': 'هنر و معماری',
-        'description': 'دنیای هنر، طراحی و خلاقیت',
-        'color': Color(0xFFD9B7A8),
-      },
-      {
-        'title': 'فلسفه',
-        'description': 'اندیشه‌ها و پرسش‌های بنیادین',
-        'color': Color(0xFFB8B4D3),
-      },
-      {
-        'title': 'کسب‌وکار و مدیریت',
-        'description': 'مهارت‌های حرفه‌ای و دنیای تجارت',
-        'color': Color(0xFFD5C58F),
-      },
-    ];
-
-    final category = categories[index];
-    final color = category['color'] as Color;
+  Widget _buildCategoryCard(Category category, int index, bool isWide) {
+    final color = categoryColors[index % categoryColors.length];
     final isSelected = selectedCategoryIndex == index;
-
     return SizedBox(
       width: 250,
       child: InkWell(
@@ -417,23 +332,11 @@ class _HomeScreenState extends State<HomeScreen> {
                   padding: const EdgeInsets.all(18),
                   color: color,
                   child: Text(
-                    category['title'] as String,
+                    category.name,
                     style: const TextStyle(
                       fontSize: 20,
                       fontWeight: FontWeight.bold,
                       color: AppColors.darkGreen,
-                    ),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
-                  child: Text(
-                    category['description'] as String,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      color: AppColors.secondaryText,
                     ),
                   ),
                 ),
@@ -452,7 +355,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             margin: const EdgeInsets.symmetric(horizontal: 4),
                             child: ClipRRect(
                               borderRadius: BorderRadius.circular(6),
-                              child: category['title'] == 'ادبیات'
+                              child: category.name == 'ادبیات'
                                   ? Image.asset(
                                       'assets/images/literature_1.jpg',
                                       fit: BoxFit.cover,
@@ -580,11 +483,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
                               const SizedBox(height: 45),
 
-                              // Latest Books
-                              _buildLatestBooksSection(),
-
-                              // Categories
-                              _buildCategoriesSection(isWide),
+                              // Home API Content
+                              _buildHomeContent(isWide),
                             ],
                           ),
                         ),
