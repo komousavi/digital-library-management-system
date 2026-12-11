@@ -18,10 +18,10 @@ class Resource(models.Model):
         PUBLISHED = "published", "منتشرشده"
         ARCHIVED = "archived", "بایگانی‌شده"
 
-    class Access(models.TextChoices):
+    class AccessType(models.TextChoices):
         PUBLIC = "public", "عمومی"
+        SUBSCRIPTION = "subscription", "اشتراکی"
         REGISTERED = "registered", "کاربران ثبت‌نام‌شده"
-        SUBSCRIPTION = "subscription", "دارندگان اشتراک"
         RESTRICTED = "restricted", "محدود"
 
     title = models.CharField(max_length=300)
@@ -33,14 +33,17 @@ class Resource(models.Model):
     language = models.CharField(max_length=10, blank=True)
     status = models.CharField(
         max_length=12, choices=Status.choices, default=Status.DRAFT)
-    access_policy = models.CharField(
-        max_length=14, choices=Access.choices, default=Access.PUBLIC)
+    
+    # added field (access_type)
+    access_type = models.CharField(
+        max_length=20, choices=AccessType.choices, default=AccessType.PUBLIC)
+        
     is_featured = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        # newest first; id breaks ties so the order is always stable
         ordering = ["-created_at", "-id"]
 
     def __str__(self):
         return self.title
+

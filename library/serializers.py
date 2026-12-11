@@ -14,4 +14,6 @@ class ResourceCardSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Resource
-        fields = ("id", "title", "authors", "category", "language")
+        # field  access_type return to API
+        fields = ("id", "title", "authors", "category", "language", "access_type")
+
