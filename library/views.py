@@ -1,6 +1,7 @@
 from rest_framework import generics
 from rest_framework.exceptions import ValidationError
 from rest_framework.pagination import PageNumberPagination
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -22,7 +23,11 @@ def visible_resources(user):
 
 
 class HomeView(APIView):
-    """GET /api/home/ - everything the home screen needs in one call."""
+    """GET /api/home/ - everything the home screen needs in one call.
+
+    Open to guests: they only get public resources (see visible_resources).
+    """
+    permission_classes = [AllowAny]
 
     def get(self, request):
         resources = visible_resources(request.user)
@@ -39,6 +44,7 @@ class HomeView(APIView):
 
 class CategoryListView(generics.ListAPIView):
     """GET /api/categories/ - all categories (a short list, so no paging)."""
+    permission_classes = [AllowAny]
     queryset = Category.objects.all()
     serializer_class = CategorySerializer
     pagination_class = None
@@ -56,6 +62,7 @@ class ResourceListView(generics.ListAPIView):
     GET /api/resources/?page=2         -> another page
     GET /api/resources/?category=3     -> only resources in category 3
     """
+    permission_classes = [AllowAny]
     serializer_class = ResourceCardSerializer
     pagination_class = ResourcePagination
 
