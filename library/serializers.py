@@ -5,7 +5,7 @@ from .models import Category, Resource
 class CategorySerializer(serializers.ModelSerializer):
     class Meta:
         model = Category
-        fields = ("id", "name")
+        fields = ("id", "name", "color")
 
 
 class ResourceCardSerializer(serializers.ModelSerializer):

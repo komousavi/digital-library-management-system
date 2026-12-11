@@ -1,8 +1,20 @@
+from django.core.validators import RegexValidator
 from django.db import models
+
+hex_color_validator = RegexValidator(
+    regex=r"^#[0-9A-Fa-f]{6}$",
+    message="Color must be a HEX code like #B6C79E.",
+)
+DEFAULT_CATEGORY_COLOR = "#B6C79E"
 
 
 class Category(models.Model):
     name = models.CharField(max_length=120, unique=True)
+    color = models.CharField(
+        max_length=7, default=DEFAULT_CATEGORY_COLOR,
+        validators=[hex_color_validator],
+        help_text="HEX color for the app, e.g. #B6C79E",
+    )
 
     class Meta:
         ordering = ["name"]
