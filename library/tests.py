@@ -181,3 +181,26 @@ class ResourceListApiTests(APITestCase):
         make("x")
         data = self.client.get(self.URL, {"category": 9999}).json()
         self.assertEqual(data["results"], [])
+
+
+class CategoryColorTests(APITestCase):
+    def test_color_is_returned_in_categories_and_home(self):
+        Category.objects.create(name="Art", color="#112233")
+        for url in ("/api/categories/", "/api/home/"):
+            data = self.client.get(url).json()
+            cats = data if isinstance(data, list) else data["categories"]
+            self.assertEqual(cats[0]["color"], "#112233")
+
+    def test_default_color_is_set(self):
+        cat = Category.objects.create(name="Plain")
+        self.assertEqual(cat.color, "#B6C79E")
+
+    def test_invalid_color_is_rejected(self):
+        from django.core.exceptions import ValidationError
+        for bad in ("red", "B6C79E", "#B6C7", "#GGGGGG", "#B6C79E0"):
+            with self.assertRaises(ValidationError, msg=bad):
+                Category(name="x" + bad, color=bad).full_clean()
+
+    def test_valid_colors_accepted(self):
+        for good in ("#B6C79E", "#b6c79e", "#000000"):
+            Category(name="ok" + good, color=good).full_clean()
