@@ -1,17 +1,136 @@
 import 'package:flutter/material.dart';
 import '../constants/app_colors.dart';
+import '../services/token_storage.dart';
 
-class AppHeader extends StatelessWidget {
+class AppHeader extends StatefulWidget {
   final bool isWide;
 
   const AppHeader({super.key, required this.isWide});
 
   @override
-  Widget build(BuildContext context) {
-    return _buildHeader(context, isWide);
+  State<AppHeader> createState() => _AppHeaderState();
+}
+
+class _AppHeaderState extends State<AppHeader> {
+  late Future<bool> _authStatusFuture;
+
+  final LayerLink _profileLayerLink = LayerLink();
+  OverlayEntry? _profileMenuEntry;
+
+  @override
+  void initState() {
+    super.initState();
+    _authStatusFuture = TokenStorage.hasTokens();
   }
 
-  Widget _buildHeader(BuildContext context, bool isWide) {
+  void _toggleProfileMenu() {
+    if (_profileMenuEntry != null) {
+      _hideProfileMenu();
+      return;
+    }
+
+    _profileMenuEntry = OverlayEntry(
+      builder: (context) {
+        final screenWidth = MediaQuery.of(context).size.width;
+
+        return Positioned.fill(
+          child: Stack(
+            children: [
+              // Close menu when tapping outside
+              GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onTap: _hideProfileMenu,
+                child: Container(color: Colors.transparent),
+              ),
+
+              // Dropdown menu
+              CompositedTransformFollower(
+                link: _profileLayerLink,
+                showWhenUnlinked: false,
+                targetAnchor: Alignment.bottomRight,
+                followerAnchor: Alignment.topRight,
+                offset: const Offset(0, 8),
+                child: Material(
+                  color: Colors.transparent,
+                  child: Container(
+                    width: screenWidth < 234 ? screenWidth - 24 : 210,
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: AppColors.cardBackground,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: AppColors.border),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.12),
+                          blurRadius: 8,
+                          offset: const Offset(0, 3),
+                        ),
+                      ],
+                    ),
+                    child: Directionality(
+                      textDirection: TextDirection.rtl,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          ListTile(
+                            leading: const Icon(
+                              Icons.person_outline,
+                              color: AppColors.green,
+                            ),
+                            title: const Text('حساب من'),
+                            onTap: _hideProfileMenu,
+                          ),
+                          const Divider(height: 1),
+                          ListTile(
+                            leading: const Icon(
+                              Icons.logout,
+                              color: Colors.red,
+                            ),
+                            title: const Text(
+                              'خروج از حساب',
+                              style: TextStyle(color: Colors.red),
+                            ),
+                            onTap: _hideProfileMenu,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+
+    Overlay.of(context).insert(_profileMenuEntry!);
+  }
+
+  void _hideProfileMenu() {
+    _profileMenuEntry?.remove();
+    _profileMenuEntry = null;
+  }
+
+  @override
+  void dispose() {
+    _hideProfileMenu();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<bool>(
+      future: _authStatusFuture,
+      builder: (context, snapshot) {
+        final isLoggedIn = snapshot.data ?? false;
+
+        return _buildHeader(context, widget.isWide, isLoggedIn);
+      },
+    );
+  }
+
+  Widget _buildHeader(BuildContext context, bool isWide, bool isLoggedIn) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 18),
       decoration: BoxDecoration(
@@ -94,38 +213,110 @@ class AppHeader extends StatelessWidget {
                 //const SizedBox(width: 60),
                 const Spacer(),
 
-                OutlinedButton(
-                  onPressed: () {
-                    Navigator.pushNamed(context, '/login');
-                  },
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.green,
-                    side: BorderSide(color: AppColors.green),
-                    padding: const EdgeInsets.symmetric(horizontal: 18),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
+                if (!isLoggedIn) ...[
+                  OutlinedButton(
+                    onPressed: () {
+                      Navigator.pushNamed(context, '/login');
+                    },
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.green,
+                      side: BorderSide(color: AppColors.green),
+                      padding: const EdgeInsets.symmetric(horizontal: 18),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
                     ),
+                    child: const Text('ورود'),
                   ),
-                  child: const Text('ورود'),
-                ),
 
-                const SizedBox(width: 8),
-                // Sign up
-                ElevatedButton(
-                  onPressed: () {
-                    Navigator.pushNamed(context, '/register');
-                  },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.green,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(horizontal: 18),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
+                  const SizedBox(width: 8),
+
+                  ElevatedButton(
+                    onPressed: () {
+                      Navigator.pushNamed(context, '/register');
+                    },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.green,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 18),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
                     ),
+                    child: const Text('ثبت‌نام'),
                   ),
-                  child: const Text('ثبت‌نام'),
-                ),
+                ] else ...[
+                  Row(
+                    children: [
+                      // Profile dropdown
+                      Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          // Profile button
+                          CompositedTransformTarget(
+                            link: _profileLayerLink,
+                            child: InkWell(
+                              onTap: _toggleProfileMenu,
+                              child: Row(
+                                children: [
+                                  const CircleAvatar(
+                                    radius: 21,
+                                    backgroundColor: AppColors.iconBackground,
+                                    child: Icon(
+                                      Icons.person,
+                                      color: AppColors.green,
+                                      size: 25,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  const Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'نام کاربری',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 14,
+                                          color: AppColors.text,
+                                        ),
+                                      ),
+                                      Text(
+                                        'Member',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: AppColors.text,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(width: 5),
+                                  const Icon(
+                                    Icons.keyboard_arrow_down,
+                                    color: AppColors.text,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
 
+                      const SizedBox(width: 12),
+
+                      // Notifications
+                      IconButton(
+                        onPressed: () {},
+                        tooltip: 'اعلان‌ها',
+                        icon: const Icon(
+                          Icons.notifications_none_rounded,
+                          color: AppColors.green,
+                          size: 27,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
                 const SizedBox(width: 25),
 
                 // Subscription
