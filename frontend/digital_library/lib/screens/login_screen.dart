@@ -3,6 +3,7 @@ import '../constants/app_colors.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'register_screen.dart';
 import '../widgets/app_header.dart';
+import '../services/auth_service.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -14,14 +15,15 @@ class LoginScreen extends StatefulWidget {
 class _LoginScreenState extends State<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
 
-  final _emailController = TextEditingController();
+  final _usernameController = TextEditingController();
   final _passwordController = TextEditingController();
 
   bool _showPassword = false;
+  bool _isLoading = false;
 
   @override
   void dispose() {
-    _emailController.dispose();
+    _usernameController.dispose();
     _passwordController.dispose();
     super.dispose();
   }
@@ -156,10 +158,10 @@ class _LoginScreenState extends State<LoginScreen> {
           const SizedBox(height: 28),
 
           _buildField(
-            label: 'ایمیل',
-            controller: _emailController,
-            hint: 'example@email.com',
-            isEmail: true,
+            label: 'نام کاربری',
+            controller: _usernameController,
+            hint: 'نام کاربری خود را وارد کنید',
+            isEmail: false,
           ),
 
           const SizedBox(height: 18),
@@ -198,15 +200,45 @@ class _LoginScreenState extends State<LoginScreen> {
           SizedBox(
             height: 52,
             child: ElevatedButton(
-              onPressed: () {
-                if (_formKey.currentState!.validate()) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('فرم ورود با موفقیت اعتبارسنجی شد'),
-                    ),
-                  );
-                }
-              },
+              onPressed: _isLoading
+                  ? null
+                  : () async {
+                      if (!_formKey.currentState!.validate()) return;
+
+                      setState(() {
+                        _isLoading = true;
+                      });
+
+                      try {
+                        await AuthService().login(
+                          username: _usernameController.text.trim(),
+                          password: _passwordController.text,
+                        );
+
+                        if (!mounted) return;
+
+                        Navigator.pushNamedAndRemoveUntil(
+                          context,
+                          '/',
+                          (route) => false,
+                        );
+                      } catch (e) {
+                        if (!mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              e.toString().replaceFirst('Exception: ', ''),
+                            ),
+                          ),
+                        );
+                      } finally {
+                        if (mounted) {
+                          setState(() {
+                            _isLoading = false;
+                          });
+                        }
+                      }
+                    },
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.green,
                 foregroundColor: Colors.white,
@@ -215,10 +247,22 @@ class _LoginScreenState extends State<LoginScreen> {
                   borderRadius: BorderRadius.circular(9),
                 ),
               ),
-              child: const Text(
-                'ورود',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-              ),
+              child: _isLoading
+                  ? const SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Text(
+                      'ورود',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
             ),
           ),
 
@@ -297,7 +341,6 @@ class _LoginScreenState extends State<LoginScreen> {
         body: LayoutBuilder(
           builder: (context, constraints) {
             final isWide = constraints.maxWidth >= 850;
-
             return SingleChildScrollView(
               child: Column(
                 children: [

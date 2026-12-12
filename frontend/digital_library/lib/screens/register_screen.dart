@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'login_screen.dart';
 import '../widgets/app_header.dart';
-
+import '../services/auth_service.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -23,6 +23,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
   bool _showPassword = false;
   bool _showConfirmPassword = false;
+
+  final AuthService _authService = AuthService();
+  bool _isLoading = false;
 
   final Color green = const Color(0xFF315C46);
   final Color cream = const Color(0xFFF8F6EF);
@@ -49,10 +52,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
     required String label,
     required TextEditingController controller,
     required String hint,
+    bool isUsername = false,
     bool isPassword = false,
     bool isEmail = false,
     bool isRequired = true,
     bool obscureText = false,
+    String? Function(String?)? fieldValidator,
     VoidCallback? onVisibilityPressed,
   }) {
     return Column(
@@ -80,11 +85,25 @@ class _RegisterScreenState extends State<RegisterScreen> {
               if (error != null) return error;
             }
 
+            if (isUsername && value != null && value.isNotEmpty) {
+              if (value.length > 150) {
+                return 'نام کاربری نباید بیشتر از ۱۵۰ کاراکتر باشد';
+              }
+
+              if (!RegExp(r'^[\w.@+-]+$').hasMatch(value)) {
+                return 'نام کاربری فقط می‌تواند شامل حروف، اعداد و @ . + - _ باشد';
+              }
+            }
+
             if (isEmail &&
                 value != null &&
                 value.isNotEmpty &&
                 !RegExp(r'^[^@]+@[^@]+\.[^@]+$').hasMatch(value)) {
               return 'ایمیل معتبر وارد کنید';
+            }
+
+            if (fieldValidator != null) {
+              return fieldValidator(value);
             }
 
             return null;
@@ -194,6 +213,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
             label: 'نام کاربری',
             controller: _usernameController,
             hint: 'نام کاربری خود را وارد کنید',
+            isUsername: true,
           ),
 
           const SizedBox(height: 18),
@@ -213,6 +233,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
             hint: 'رمز عبور خود را وارد کنید',
             isPassword: true,
             obscureText: !_showPassword,
+            fieldValidator: (value) {
+              if (value != null && value.length < 8) {
+                return 'رمز عبور باید حداقل ۸ کاراکتر باشد';
+              }
+
+              return null;
+            },
             onVisibilityPressed: () {
               setState(() {
                 _showPassword = !_showPassword;
@@ -228,37 +255,68 @@ class _RegisterScreenState extends State<RegisterScreen> {
             hint: 'رمز عبور خود را مجدداً وارد کنید',
             isPassword: true,
             obscureText: !_showConfirmPassword,
+            fieldValidator: (value) {
+              if (value != _passwordController.text) {
+                return 'رمزهای عبور با یکدیگر مطابقت ندارند';
+              }
+
+              return null;
+            },
             onVisibilityPressed: () {
               setState(() {
                 _showConfirmPassword = !_showConfirmPassword;
               });
             },
           ),
-
           const SizedBox(height: 28),
-
           SizedBox(
             height: 52,
             child: ElevatedButton(
-              onPressed: () {
-                if (_formKey.currentState!.validate()) {
-                  if (_passwordController.text !=
-                      _confirmPasswordController.text) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('رمزهای عبور با یکدیگر مطابقت ندارند'),
-                      ),
-                    );
-                    return;
-                  }
+              onPressed: _isLoading
+                  ? null
+                  : () async {
+                      if (!_formKey.currentState!.validate()) return;
+                      setState(() {
+                        _isLoading = true;
+                      });
 
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('فرم ثبت‌نام با موفقیت اعتبارسنجی شد'),
-                    ),
-                  );
-                }
-              },
+                      try {
+                        await _authService.register(
+                          username: _usernameController.text.trim(),
+                          email: _emailController.text.trim(),
+                          firstName: _firstNameController.text.trim(),
+                          lastName: _lastNameController.text.trim(),
+                          password: _passwordController.text,
+                          passwordConfirm: _confirmPasswordController.text,
+                        );
+
+                        await _authService.login(
+                          username: _usernameController.text.trim(),
+                          password: _passwordController.text,
+                        );
+                        if (!mounted) return;
+                        Navigator.pushNamedAndRemoveUntil(
+                          context,
+                          '/',
+                          (route) => false,
+                        );
+                      } catch (e) {
+                        if (!mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              e.toString().replaceFirst('Exception: ', ''),
+                            ),
+                          ),
+                        );
+                      } finally {
+                        if (mounted) {
+                          setState(() {
+                            _isLoading = false;
+                          });
+                        }
+                      }
+                    },
               style: ElevatedButton.styleFrom(
                 backgroundColor: green,
                 foregroundColor: Colors.white,
@@ -267,10 +325,22 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   borderRadius: BorderRadius.circular(9),
                 ),
               ),
-              child: const Text(
-                'ایجاد حساب کاربری',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-              ),
+              child: _isLoading
+                  ? const SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(
+                        color: Colors.white,
+                        strokeWidth: 2,
+                      ),
+                    )
+                  : const Text(
+                      'ایجاد حساب کاربری',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
             ),
           ),
 
