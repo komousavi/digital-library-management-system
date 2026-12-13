@@ -6,20 +6,19 @@ import '../models/home_response.dart';
 
 class HomeService {
   Future<HomeResponse> getHomeData() async {
-    final response = await http.get(
-      Uri.parse(ApiConstants.homeUrl),
-      headers: {
-        'Content-Type': 'application/json',
-      },
-    );
-
-    final data = jsonDecode(response.body);
+    final response = await http
+        .get(
+          Uri.parse(ApiConstants.homeUrl),
+          headers: {'Content-Type': 'application/json'},
+        )
+        .timeout(const Duration(seconds: 15));
 
     if (response.statusCode == 200) {
+      final data = jsonDecode(response.body);
       return HomeResponse.fromJson(data);
     } else {
       throw Exception(
-        data['detail'] ?? 'دریافت اطلاعات صفحه اصلی ناموفق بود.',
+        'دریافت اطلاعات صفحه اصلی ناموفق بود. (کد ${response.statusCode})',
       );
     }
   }

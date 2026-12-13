@@ -43,9 +43,8 @@ class _HomeScreenState extends State<HomeScreen> {
           return Center(
             child: Column(
               children: [
-                const Text('دریافت اطلاعات صفحه اصلی ناموفق بود.'),
                 Text(
-                  snapshot.error.toString(),
+                  snapshot.error.toString().replaceFirst('Exception: ', ''),
                   textDirection: TextDirection.ltr,
                 ),
                 const SizedBox(height: 10),
@@ -65,14 +64,24 @@ class _HomeScreenState extends State<HomeScreen> {
         return Column(
           children: [
             _buildLatestBooksSection(homeData.latest),
-            _buildCategoriesSection(homeData.categories, isWide),
+            _buildCategoriesSection(
+              homeData.categories,
+              isWide,
+              homeData.latest,
+              homeData.featured,
+            ),
           ],
         );
       },
     );
   }
 
-  Widget _buildSelectedCategoryPanel(List<Category> categories, bool isWide) {
+  Widget _buildSelectedCategoryPanel(
+    List<Category> categories,
+    bool isWide,
+    List<Resource> latest,
+    List<Resource> featured,
+  ) {
     if (categories.isEmpty) {
       return const Center(
         child: Text('هنوز دسته‌بندی‌ای برای نمایش وجود ندارد.'),
@@ -98,17 +107,17 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
 
           const SizedBox(height: 30),
-          _buildCategoryCollectionRow('تازه‌ترین کتاب‌ها'),
+          _buildCategoryCollectionRow('تازه‌ترین کتاب‌ها', latest),
           const SizedBox(height: 30),
-          _buildCategoryCollectionRow('محبوب‌ترین کتاب‌ها'),
+          _buildCategoryCollectionRow('محبوب‌ترین کتاب‌ها', []),
           const SizedBox(height: 30),
-          _buildCategoryCollectionRow('مجموعه پیشنهادی'),
+          _buildCategoryCollectionRow('مجموعه پیشنهادی', featured),
         ],
       ),
     );
   }
 
-  Widget _buildCategoryCollectionRow(String title) {
+  Widget _buildCategoryCollectionRow(String title, List<Resource> books) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -133,23 +142,32 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
         ),
         const SizedBox(height: 15),
-        SizedBox(
-          height: 210,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            itemCount: 10,
-            separatorBuilder: (context, index) => const SizedBox(width: 15),
-            itemBuilder: (context, index) {
-              return const BookCard(
-                title: 'عنوان کتاب',
-                author: 'نام نویسنده',
-                language: 'فارسی',
-                isPublic: true,
-                width: 120,
-              );
-            },
+        if (books.isEmpty)
+          const Padding(
+            padding: EdgeInsets.all(20),
+            child: Text('هنوز کتابی برای نمایش وجود ندارد.'),
+          )
+        else
+          SizedBox(
+            height: 240,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: books.length,
+              separatorBuilder: (context, index) => const SizedBox(width: 15),
+              itemBuilder: (context, index) {
+                final book = books[index];
+                return BookCard(
+                  title: book.title,
+                  author: book.authors.isEmpty
+                      ? 'نام نویسنده ثبت نشده'
+                      : book.authors,
+                  language: book.language.isEmpty ? 'نامشخص' : book.language,
+                  isPublic: book.accessType == 'public',
+                  width: 145,
+                );
+              },
+            ),
           ),
-        ),
       ],
     );
   }
@@ -274,7 +292,12 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildCategoriesSection(List<Category> categories, bool isWide) {
+  Widget _buildCategoriesSection(
+    List<Category> categories,
+    bool isWide,
+    List<Resource> latest,
+    List<Resource> featured,
+  ) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -300,7 +323,7 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ),
         const SizedBox(height: 35),
-        _buildSelectedCategoryPanel(categories, isWide),
+        _buildSelectedCategoryPanel(categories, isWide, latest, featured),
       ],
     );
   }
