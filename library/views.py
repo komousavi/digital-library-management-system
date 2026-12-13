@@ -13,12 +13,14 @@ HOME_LIST_SIZE = 10
 
 def visible_resources(user):
     """Published resources this user may see. Drafts/archived never appear."""
-    allowed = [Resource.Access.PUBLIC]
+    allowed = [Resource.AccessType.PUBLIC]
+
     if user.is_authenticated:
-        allowed.append(Resource.Access.REGISTERED)
+        allowed.append(Resource.AccessType.REGISTERED)
+
     return Resource.objects.filter(
         status=Resource.Status.PUBLISHED,
-        access_policy__in=allowed,
+        access_type__in=allowed,
     ).select_related("category")
 
 
