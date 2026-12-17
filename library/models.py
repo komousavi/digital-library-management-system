@@ -36,6 +36,16 @@ class Resource(models.Model):
         REGISTERED = "registered", "کاربران ثبت‌نام‌شده"
         RESTRICTED = "restricted", "محدود"
 
+    class Visibility(models.TextChoices):
+        # WHO may see the book at all (separate from access_type = who may
+        # read/download the file, and from status = published or not).
+        PUBLIC = "public", "عمومی"
+        RESEARCHER = "researcher", "فقط پژوهشگران"
+
+    class FileType(models.TextChoices):
+        PDF = "pdf", "PDF"
+        EPUB = "epub", "EPUB"
+
     title = models.CharField(max_length=300)
     authors = models.CharField(max_length=300, blank=True)
     category = models.ForeignKey(
@@ -50,6 +60,15 @@ class Resource(models.Model):
     access_type = models.CharField(
         max_length=20, choices=AccessType.choices, default=AccessType.PUBLIC)
         
+    visibility = models.CharField(
+        max_length=12, choices=Visibility.choices, default=Visibility.PUBLIC)
+    description = models.TextField(blank=True)
+    keywords = models.CharField(
+        max_length=500, blank=True,
+        help_text="Comma separated, e.g. تاریخ, ایران, قاجار")
+    file_type = models.CharField(
+        max_length=10, choices=FileType.choices, blank=True)
+
     is_featured = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
