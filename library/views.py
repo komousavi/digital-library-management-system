@@ -1,41 +1,27 @@
 from rest_framework import generics
-from rest_framework.exceptions import ValidationError
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .models import Category, Resource
-from .serializers import CategorySerializer, ResourceCardSerializer
+from .query import build_resource_queryset
+from .serializers import (CategorySerializer, ResourceCardSerializer,
+                          ResourceDetailSerializer)
+from .services.access_control import visible_categories, visible_resources
 
 HOME_LIST_SIZE = 10
 
 
-def visible_resources(user):
-    """Published resources this user may see. Drafts/archived never appear."""
-    allowed = [Resource.AccessType.PUBLIC]
-
-    if user.is_authenticated:
-        allowed.append(Resource.AccessType.REGISTERED)
-
-    return Resource.objects.filter(
-        status=Resource.Status.PUBLISHED,
-        access_type__in=allowed,
-    ).select_related("category")
-
-
 class HomeView(APIView):
     """GET /api/home/ - everything the home screen needs in one call.
-
-    Open to guests: they only get public resources (see visible_resources).
-    """
+    Open to guests. What each user sees comes from access_control."""
     permission_classes = [AllowAny]
 
     def get(self, request):
         resources = visible_resources(request.user)
         return Response({
             "categories": CategorySerializer(
-                Category.objects.all(), many=True).data,
+                visible_categories(request.user), many=True).data,
             "featured": ResourceCardSerializer(
                 resources.filter(is_featured=True)[:HOME_LIST_SIZE],
                 many=True).data,
@@ -45,11 +31,13 @@ class HomeView(APIView):
 
 
 class CategoryListView(generics.ListAPIView):
-    """GET /api/categories/ - all categories (a short list, so no paging)."""
+    """GET /api/categories/ - categories (a short list, so no paging)."""
     permission_classes = [AllowAny]
-    queryset = Category.objects.all()
     serializer_class = CategorySerializer
     pagination_class = None
+
+    def get_queryset(self):
+        return visible_categories(self.request.user)
 
 
 class ResourcePagination(PageNumberPagination):
@@ -60,20 +48,30 @@ class ResourcePagination(PageNumberPagination):
 
 class ResourceListView(generics.ListAPIView):
     """
-    GET /api/resources/                -> page 1 of the visible resources
-    GET /api/resources/?page=2         -> another page
-    GET /api/resources/?category=3     -> only resources in category 3
+    GET /api/resources/  - visible resources, 20 per page. Optional:
+      ?search=word          basic search in the title
+      ?title= ?author= ?keywords= ?description=    advanced text search
+      ?category=1,2  ?language=fa,en  ?file_type=pdf  ?access_type=public
+      ?ordering=newest|oldest|title|-title
+      ?page=2  ?page_size=10
+    Different parameters are combined with AND; several values inside one
+    parameter (1,2) are combined with OR.
     """
     permission_classes = [AllowAny]
     serializer_class = ResourceCardSerializer
     pagination_class = ResourcePagination
 
     def get_queryset(self):
-        queryset = visible_resources(self.request.user)
-        category = self.request.query_params.get("category")
-        if category is not None:
-            if not category.isdigit():
-                raise ValidationError(
-                    {"category": "Category must be a number."})
-            queryset = queryset.filter(category_id=int(category))
-        return queryset
+        return build_resource_queryset(
+            visible_resources(self.request.user), self.request.query_params)
+
+
+class ResourceDetailView(generics.RetrieveAPIView):
+    """GET /api/resources/<id>/ - one book. A book the user may not see gives
+    the same 404 as a book that does not exist (its existence is not
+    revealed)."""
+    permission_classes = [AllowAny]
+    serializer_class = ResourceDetailSerializer
+
+    def get_queryset(self):
+        return visible_resources(self.request.user)
