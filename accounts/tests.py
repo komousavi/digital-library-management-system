@@ -1,8 +1,11 @@
+from django.contrib import admin
 from django.contrib.auth import get_user_model
+from django.test import TestCase
 from rest_framework.test import APITestCase
 
 User = get_user_model()
 REGISTER_URL = "/api/auth/register/"
+ADMIN_USER_LIST_URL = "/admin/accounts/user/"
 
 
 def payload(username, email="a@x.com"):
@@ -37,3 +40,22 @@ class RegisterEmailTests(APITestCase):
         r2 = self.client.post(REGISTER_URL, payload("sara", ""), format="json")
         self.assertEqual(r1.status_code, 201)
         self.assertEqual(r2.status_code, 201)
+
+
+class DjangoAdminUserTests(TestCase):
+    def test_user_model_is_registered_in_django_admin(self):
+        self.assertIn(User, admin.site._registry)
+
+    def test_superuser_sees_registered_users_in_admin_list(self):
+        User.objects.create_superuser("root", "root@example.com", "Pass12345!")
+        User.objects.create_user("reader", "reader@example.com", "Pass12345!")
+        self.client.login(username="root", password="Pass12345!")
+        res = self.client.get(ADMIN_USER_LIST_URL)
+        self.assertEqual(res.status_code, 200)
+        self.assertContains(res, "reader")
+
+    def test_regular_member_cannot_open_admin_user_list(self):
+        User.objects.create_user("member", "member@example.com", "Pass12345!")
+        self.client.login(username="member", password="Pass12345!")
+        res = self.client.get(ADMIN_USER_LIST_URL)
+        self.assertEqual(res.status_code, 302)
