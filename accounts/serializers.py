@@ -10,12 +10,23 @@ class RegisterSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = User
-        fields = ('id', 'username', 'email', 'first_name', 'last_name', 'password', 'password_confirm', 'role')
+        fields = (
+            'id', 'username', 'email', 'first_name', 'last_name',
+            'password', 'password_confirm', 'role',
+        )
         read_only_fields = ('id', 'role')
+
+    def validate_email(self, value):
+        value = value.strip()
+        if value and User.objects.filter(email__iexact=value).exists():
+            raise serializers.ValidationError(
+                "A user with this email already exists.")
+        return value
 
     def validate(self, attrs):
         if attrs['password'] != attrs['password_confirm']:
-            raise serializers.ValidationError({"password": "رمز عبور و تکرار آن یکسان نیستند."})
+            raise serializers.ValidationError(
+                {"password": "Password and password confirmation do not match."})
         return attrs
 
     def create(self, validated_data):
@@ -26,7 +37,7 @@ class RegisterSerializer(serializers.ModelSerializer):
             first_name=validated_data.get('first_name', ''),
             last_name=validated_data.get('last_name', ''),
             password=validated_data['password'],
-            role=User.Role.MEMBER
+            role=User.Role.MEMBER,
         )
         return user
 
@@ -34,5 +45,10 @@ class RegisterSerializer(serializers.ModelSerializer):
 class UserProfileSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
-        fields = ('id', 'username', 'email', 'first_name', 'last_name', 'role', 'phone_number', 'is_active', 'date_joined')
-        read_only_fields = ('id', 'username', 'role', 'is_active', 'date_joined')
+        fields = (
+            'id', 'username', 'email', 'first_name', 'last_name',
+            'role', 'phone_number', 'is_active', 'date_joined',
+        )
+        read_only_fields = (
+            'id', 'username', 'role', 'is_active', 'date_joined',
+        )
