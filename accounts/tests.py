@@ -1,8 +1,13 @@
+from types import SimpleNamespace
+
 from django.contrib import admin
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import AnonymousUser
 from django.test import TestCase
 from rest_framework.test import APITestCase
 from rest_framework_simplejwt.tokens import RefreshToken
+
+from accounts.permissions import IsAdminUserRole, IsLibrarianUserRole
 
 User = get_user_model()
 
@@ -10,6 +15,8 @@ REGISTER_URL = "/api/auth/register/"
 LOGIN_URL = "/api/auth/login/"
 LOGOUT_URL = "/api/auth/logout/"
 REFRESH_URL = "/api/auth/token/refresh/"
+PROFILE_URL = "/api/auth/profile/"
+ADMIN_USERS_URL = "/api/auth/admin/users/"
 ADMIN_USER_LIST_URL = "/admin/accounts/user/"
 
 
@@ -20,6 +27,11 @@ def payload(username, email="a@x.com"):
         "password": "Pass12345!",
         "password_confirm": "Pass12345!",
     }
+
+
+def make_user(username, role=User.Role.MEMBER, **extra):
+    return User.objects.create_user(
+        username, f"{username}@example.com", "Pass12345!", role=role, **extra)
 
 
 class RegisterEmailTests(APITestCase):
@@ -125,3 +137,97 @@ class LogoutTokenRevocationTests(APITestCase):
         other_refresh = str(RefreshToken.for_user(other))
         res = self._logout(refresh=other_refresh)
         self.assertEqual(res.status_code, 205)
+
+
+class RoleAccessApiTests(APITestCase):
+    def setUp(self):
+        self.member = make_user("member")
+        self.librarian = make_user("librarian", User.Role.LIBRARIAN)
+        self.admin = make_user("admin_user", User.Role.ADMIN)
+        self.superuser = User.objects.create_superuser(
+            "root", "root@example.com", "Pass12345!")
+
+    def test_anonymous_cannot_list_users(self):
+        res = self.client.get(ADMIN_USERS_URL)
+        self.assertEqual(res.status_code, 401)
+
+    def test_member_cannot_list_users(self):
+        self.client.force_authenticate(self.member)
+        res = self.client.get(ADMIN_USERS_URL)
+        self.assertEqual(res.status_code, 403)
+
+    def test_librarian_cannot_list_users(self):
+        self.client.force_authenticate(self.librarian)
+        res = self.client.get(ADMIN_USERS_URL)
+        self.assertEqual(res.status_code, 403)
+
+    def test_admin_can_list_users(self):
+        self.client.force_authenticate(self.admin)
+        res = self.client.get(ADMIN_USERS_URL)
+        self.assertEqual(res.status_code, 200)
+        usernames = {u["username"] for u in res.json()}
+        self.assertEqual(
+            usernames, {"member", "librarian", "admin_user", "root"})
+
+    def test_superuser_is_treated_as_admin(self):
+        self.client.force_authenticate(self.superuser)
+        res = self.client.get(ADMIN_USERS_URL)
+        self.assertEqual(res.status_code, 200)
+
+    def test_user_list_does_not_expose_passwords(self):
+        self.client.force_authenticate(self.admin)
+        res = self.client.get(ADMIN_USERS_URL)
+        self.assertNotIn("password", res.json()[0])
+
+    def test_member_cannot_change_own_role(self):
+        self.client.force_authenticate(self.member)
+        res = self.client.patch(PROFILE_URL, {"role": "ADMIN"}, format="json")
+        self.assertEqual(res.status_code, 200)
+        self.member.refresh_from_db()
+        self.assertEqual(self.member.role, User.Role.MEMBER)
+
+    def test_registration_ignores_requested_role(self):
+        data = payload("sneaky", "sneaky@example.com")
+        data["role"] = "ADMIN"
+        res = self.client.post(REGISTER_URL, data, format="json")
+        self.assertEqual(res.status_code, 201)
+        self.assertEqual(
+            User.objects.get(username="sneaky").role, User.Role.MEMBER)
+
+    def test_inactive_user_cannot_log_in(self):
+        make_user("ghost", is_active=False)
+        res = self.client.post(
+            LOGIN_URL,
+            {"username": "ghost", "password": "Pass12345!"},
+            format="json",
+        )
+        self.assertEqual(res.status_code, 401)
+
+
+class RolePermissionClassTests(TestCase):
+    def setUp(self):
+        self.member = make_user("member")
+        self.librarian = make_user("librarian", User.Role.LIBRARIAN)
+        self.admin = make_user("admin_user", User.Role.ADMIN)
+        self.superuser = User.objects.create_superuser(
+            "root", "root@example.com", "Pass12345!")
+
+    @staticmethod
+    def _request(user):
+        return SimpleNamespace(user=user)
+
+    def test_admin_permission_matrix(self):
+        perm = IsAdminUserRole()
+        self.assertFalse(perm.has_permission(self._request(AnonymousUser()), None))
+        self.assertFalse(perm.has_permission(self._request(self.member), None))
+        self.assertFalse(perm.has_permission(self._request(self.librarian), None))
+        self.assertTrue(perm.has_permission(self._request(self.admin), None))
+        self.assertTrue(perm.has_permission(self._request(self.superuser), None))
+
+    def test_librarian_permission_matrix(self):
+        perm = IsLibrarianUserRole()
+        self.assertFalse(perm.has_permission(self._request(AnonymousUser()), None))
+        self.assertFalse(perm.has_permission(self._request(self.member), None))
+        self.assertTrue(perm.has_permission(self._request(self.librarian), None))
+        self.assertTrue(perm.has_permission(self._request(self.admin), None))
+        self.assertTrue(perm.has_permission(self._request(self.superuser), None))
