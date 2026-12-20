@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Version** | 0.1 (Sprint 2) |
-| **Last updated** | 2026-12-09 |
+| **Last updated** | 2026-12-20 |
 | **Backend** | Django 6 + Django REST Framework, JWT (SimpleJWT), SQLite for local development |
 | **Branches covered** | `feature/authentication-api` (accounts), `feature/home-api` (library) |
 | **Status** | All endpoints below were called against the running server and the responses are real. |
@@ -101,7 +101,7 @@ Creates a new `MEMBER` account. No token is returned; log in afterwards.
 | `username` | string | Yes | Must be unique |
 | `password` | string | Yes | At least 8 characters |
 | `password_confirm` | string | Yes | Must equal `password` |
-| `email` | string | No | Must be a valid email address if sent |
+| `email` | string | No | Must be a valid email address if sent, and must not be used by another account (upper/lower case is ignored) |
 | `first_name` | string | No | |
 | `last_name` | string | No | |
 
@@ -134,7 +134,8 @@ Creates a new `MEMBER` account. No token is returned; log in afterwards.
 | Status | Body | Cause |
 |---|---|---|
 | 400 | `{"username": ["A user with that username already exists."]}` | Username taken |
-| 400 | `{"password": ["رمز عبور و تکرار آن یکسان نیستند."]}` | `password` ≠ `password_confirm` |
+| 400 | `{"password": ["Password and password confirmation do not match."]}` | `password` ≠ `password_confirm` |
+| 400 | `{"email": ["A user with this email already exists."]}` | Email already used by another account (compared ignoring upper/lower case). An empty email is allowed and is not checked. |
 | 400 | `{"username": ["This field is required."], "password": ["Ensure this field has at least 8 characters."]}` | Missing or too-short fields |
 | 400 | `{"email": ["Enter a valid email address."]}` | Bad email format |
 
@@ -172,6 +173,14 @@ The reply has **no** `user` or `message` field. Call `GET /api/auth/profile/` to
 |---|---|---|
 | 401 | `{"detail": "No active account found with the given credentials"}` | Wrong username/password, or inactive account |
 | 400 | `{"username": ["This field is required."], "password": ["This field is required."]}` | Missing fields |
+| 400 | `{"username": ["This field may not be blank."], "password": ["This field may not be blank."]}` | Fields sent but empty (`""`) |
+| 405 | `{"detail": "Method \"GET\" not allowed."}` | Any method other than `POST` |
+
+**Notes for the Flutter app**
+
+- All login failures caused by credentials return the **same** `401` message: wrong password, unknown username and inactive account. This is intentional so the server does not reveal which usernames exist. The app must show one general message (for example "Invalid username or password") and must not try to tell these cases apart.
+- Decide by **status code**, not by message text: `401` means wrong credentials, `400` means a field problem (show each message next to its field), and a network or `5xx` error means the server is unavailable.
+- The login reply contains no user data. To show the user's name and role, call `GET /api/auth/profile/` right after a successful login.
 
 ---
 
@@ -228,6 +237,8 @@ Cancels the refresh token so it can no longer be used. The app must also delete 
 | 400 | `{"detail": "ارسال توکن refresh الزامی است."}` | `refresh` missing |
 | 400 | `{"detail": "توکن نامعتبر است یا قبلاً باطل شده است."}` | Invalid or already-cancelled refresh token |
 | 401 | `{"detail": "Authentication credentials were not provided."}` | No access token |
+
+The server blacklists the refresh token that is sent in the body. It does **not** check that this token belongs to the logged-in user, so the app must always send the refresh token it received at login. After a successful logout, trying to refresh with the same token returns `401` with `Token is blacklisted`.
 
 ---
 
@@ -434,7 +445,7 @@ These are things the team should decide; the contract above describes **how the 
 5. **Login by email.** Not supported — username only.
 6. **Guests.** Every endpoint, including the home page, requires login. Guest browsing of public resources is not available yet.
 7. **Refresh rotation.** After a refresh, the old refresh token is not cancelled (it keeps working until it expires). Consider cancelling old tokens after rotation.
-8. **Registration checks.** Only the 8-character minimum is enforced on passwords, and email addresses are not required to be unique.
+8. **Registration checks.** Only the 8-character minimum is enforced on passwords. Email addresses must be unique (ignoring upper/lower case) when provided; an empty email is allowed.
 
 ---
 
@@ -483,3 +494,4 @@ One sentence: what it does and who may call it.
 | Date | Change | By |
 |---|---|---|
 | 2026-12-09 | First version: accounts endpoints 1–6 and library endpoints 7–9 documented from the running code. | — |
+| 2026-12-20 | Login contract reviewed against the running API (BF-03): added blank-field and 405 errors and notes for the Flutter app. Registration: added duplicate-email error and the English password message (BF-01). Logout: documented token ownership behaviour (BF-08). | — |
