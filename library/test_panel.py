@@ -7,6 +7,9 @@ from django.test import TestCase
 from rest_framework.test import APITestCase
 
 from accounts.permissions import IsAdminUserRole, IsLibrarianUserRole
+from library import urls as library_urls
+from library.models import Resource
+from library.testing import make, titles
 
 User = get_user_model()
 Role = User.Role
@@ -15,6 +18,7 @@ LOGIN_URL = "/api/auth/login/"
 PROFILE_URL = "/api/auth/profile/"
 REGISTER_URL = "/api/auth/register/"
 PASSWORD = "Pass12345!"
+PANEL_LIST_URL = "/api/panel/resources/"
 
 
 def make_account(username, role=Role.MEMBER, **extra):
@@ -119,3 +123,83 @@ class LibrarianAuthTests(APITestCase):
         self.client.patch(PROFILE_URL, {"role": "ADMIN"}, format="json")
         self.librarian.refresh_from_db()
         self.assertEqual(self.librarian.role, Role.LIBRARIAN)
+
+
+class PanelPermissionTests(APITestCase):
+    """Step 2 (LB-03): only librarians and admins can use the panel APIs."""
+
+    def setUp(self):
+        self.member = make_account("member")
+        self.librarian = make_account("lib", Role.LIBRARIAN)
+        self.admin = make_account("boss", Role.ADMIN)
+
+    def test_guest_gets_401(self):
+        self.assertEqual(self.client.get(PANEL_LIST_URL).status_code, 401)
+
+    def test_member_gets_403(self):
+        self.client.force_authenticate(self.member)
+        self.assertEqual(self.client.get(PANEL_LIST_URL).status_code, 403)
+
+    def test_librarian_gets_200(self):
+        self.client.force_authenticate(self.librarian)
+        self.assertEqual(self.client.get(PANEL_LIST_URL).status_code, 200)
+
+    def test_admin_gets_200(self):
+        self.client.force_authenticate(self.admin)
+        self.assertEqual(self.client.get(PANEL_LIST_URL).status_code, 200)
+
+    def test_every_panel_url_requires_the_librarian_permission(self):
+        # Guards future panel APIs too: a new view that forgets the
+        # PanelAPIMixin makes this test fail.
+        panel_urls = [p for p in library_urls.urlpatterns
+                      if str(p.pattern).startswith("panel/")]
+        self.assertTrue(panel_urls)
+        for pattern in panel_urls:
+            with self.subTest(url=str(pattern.pattern)):
+                view_class = pattern.callback.cls
+                self.assertIn(IsLibrarianUserRole, view_class.permission_classes)
+
+    def test_role_change_applies_to_an_existing_token(self):
+        token = login(self.client, "lib").json()["access"]
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
+        self.assertEqual(self.client.get(PANEL_LIST_URL).status_code, 200)
+        self.librarian.role = Role.MEMBER
+        self.librarian.save()
+        self.assertEqual(self.client.get(PANEL_LIST_URL).status_code, 403)
+
+
+class PanelScopeTests(APITestCase):
+    """Step 2 (LB-04): a librarian manages every resource, in any state."""
+
+    def setUp(self):
+        self.client.force_authenticate(make_account("lib", Role.LIBRARIAN))
+
+    def _titles(self):
+        res = self.client.get(PANEL_LIST_URL)
+        self.assertEqual(res.status_code, 200)
+        return set(titles(res.json()["results"]))
+
+    def test_all_statuses_are_listed(self):
+        make("draft one", status=Resource.Status.DRAFT)
+        make("published one")
+        make("archived one", status=Resource.Status.ARCHIVED)
+        self.assertEqual(
+            self._titles(), {"draft one", "published one", "archived one"})
+
+    def test_hidden_from_readers_but_listed_for_librarians(self):
+        make("research", visibility=Resource.Visibility.RESEARCHER)
+        make("paid", access_type=Resource.AccessType.SUBSCRIPTION)
+        make("restricted", access_type=Resource.AccessType.RESTRICTED)
+        self.assertEqual(self._titles(), {"research", "paid", "restricted"})
+
+    def test_row_shows_status_and_visibility(self):
+        make("draft one", status=Resource.Status.DRAFT)
+        row = self.client.get(PANEL_LIST_URL).json()["results"][0]
+        self.assertEqual(row["status"], "draft")
+        self.assertEqual(row["visibility"], "public")
+
+    def test_readers_still_do_not_see_drafts(self):
+        make("draft one", status=Resource.Status.DRAFT)
+        self.client.force_authenticate(None)
+        res = self.client.get("/api/resources/")
+        self.assertEqual(res.json()["results"], [])
