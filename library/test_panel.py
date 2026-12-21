@@ -8,7 +8,7 @@ from rest_framework.test import APITestCase
 
 from accounts.permissions import IsAdminUserRole, IsLibrarianUserRole
 from library import urls as library_urls
-from library.models import Resource
+from library.models import Category, Resource
 from library.testing import make, titles
 
 User = get_user_model()
@@ -203,3 +203,280 @@ class PanelScopeTests(APITestCase):
         self.client.force_authenticate(None)
         res = self.client.get("/api/resources/")
         self.assertEqual(res.json()["results"], [])
+
+
+class PanelListSearchTests(APITestCase):
+    """Step 3 (LB-12): searching the panel list."""
+
+    def setUp(self):
+        self.client.force_authenticate(make_account("lib", Role.LIBRARIAN))
+
+    def _titles(self, **params):
+        res = self.client.get(PANEL_LIST_URL, params)
+        self.assertEqual(res.status_code, 200)
+        return titles(res.json()["results"])
+
+    def test_search_in_title(self):
+        make("Clean Code")
+        make("Refactoring")
+        self.assertEqual(self._titles(search="clean"), ["Clean Code"])
+
+    def test_search_in_authors(self):
+        make("Clean Code", authors="Robert Martin")
+        make("Refactoring", authors="Martin Fowler")
+        make("Other", authors="Someone")
+        self.assertEqual(
+            set(self._titles(search="martin")), {"Clean Code", "Refactoring"})
+
+    def test_search_in_keywords(self):
+        make("A book", keywords="history, iran")
+        make("Another", keywords="math")
+        self.assertEqual(self._titles(search="iran"), ["A book"])
+
+    def test_every_word_must_match_in_any_field(self):
+        make("Clean Code", authors="Robert Martin")
+        make("Clean Water", authors="Someone")
+        self.assertEqual(self._titles(search="clean martin"), ["Clean Code"])
+
+    def test_search_ignores_letter_case(self):
+        make("Clean Code")
+        self.assertEqual(self._titles(search="CLEAN code"), ["Clean Code"])
+
+    def test_arabic_letters_find_persian_letters(self):
+        make("مهندسی نرم‌افزار")
+        self.assertEqual(self._titles(search="مهندسي"), ["مهندسی نرم‌افزار"])
+
+    def test_persian_letters_find_arabic_letters(self):
+        make("كتاب مرجع")
+        self.assertEqual(self._titles(search="کتاب"), ["كتاب مرجع"])
+
+    def test_half_space_and_space_are_the_same(self):
+        make("مهندسی نرم‌افزار")
+        self.assertEqual(
+            self._titles(search="نرم افزار"), ["مهندسی نرم‌افزار"])
+        self.assertEqual(
+            self._titles(search="نرم‌افزار"), ["مهندسی نرم‌افزار"])
+
+    def test_half_space_in_query_finds_a_normal_space_in_title(self):
+        make("مهندسی نرم افزار")
+        self.assertEqual(
+            self._titles(search="نرم\u200cافزار"), ["مهندسی نرم افزار"])
+
+    def test_special_characters_are_taken_literally(self):
+        make("Clean Code")
+        self.assertEqual(self._titles(search="%"), [])
+        self.assertEqual(self._titles(search="_"), [])
+
+    def test_search_finds_drafts_and_archived_too(self):
+        make("Secret draft", status=Resource.Status.DRAFT)
+        make("Old archived", status=Resource.Status.ARCHIVED)
+        self.assertEqual(self._titles(search="secret"), ["Secret draft"])
+        self.assertEqual(self._titles(search="old"), ["Old archived"])
+
+    def test_no_result_is_not_an_error(self):
+        make("Clean Code")
+        res = self.client.get(PANEL_LIST_URL, {"search": "zzzz"})
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json()["count"], 0)
+        self.assertEqual(res.json()["results"], [])
+
+    def test_empty_search_returns_everything(self):
+        make("One")
+        make("Two")
+        self.assertEqual(len(self._titles(search="")), 2)
+
+    def test_too_long_search_is_rejected(self):
+        res = self.client.get(PANEL_LIST_URL, {"search": "a" * 101})
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("search", res.json())
+
+
+class PanelListFilterTests(APITestCase):
+    """Step 3 (LB-12): filtering and ordering the panel list."""
+
+    def setUp(self):
+        self.client.force_authenticate(make_account("lib", Role.LIBRARIAN))
+
+    def _titles(self, **params):
+        res = self.client.get(PANEL_LIST_URL, params)
+        self.assertEqual(res.status_code, 200, res.content)
+        return titles(res.json()["results"])
+
+    def test_filter_by_one_status(self):
+        make("d", status=Resource.Status.DRAFT)
+        make("p")
+        make("a", status=Resource.Status.ARCHIVED)
+        self.assertEqual(self._titles(status="draft"), ["d"])
+
+    def test_several_statuses_are_combined_with_or(self):
+        make("d", status=Resource.Status.DRAFT)
+        make("p")
+        make("a", status=Resource.Status.ARCHIVED)
+        self.assertEqual(
+            set(self._titles(status="draft,archived")), {"d", "a"})
+
+    def test_status_value_ignores_letter_case(self):
+        make("d", status=Resource.Status.DRAFT)
+        self.assertEqual(self._titles(status="DRAFT"), ["d"])
+
+    def test_filter_by_file_type(self):
+        make("p", file_type="pdf")
+        make("e", file_type="epub")
+        make("n")
+        self.assertEqual(self._titles(file_type="pdf"), ["p"])
+        self.assertEqual(set(self._titles(file_type="pdf,epub")), {"p", "e"})
+
+    def test_filter_by_file_status(self):
+        make("p", file_type="pdf")
+        make("n")
+        self.assertEqual(self._titles(file_status="no_file"), ["n"])
+        self.assertEqual(self._titles(file_status="registered"), ["p"])
+        self.assertEqual(
+            set(self._titles(file_status="no_file,registered")), {"p", "n"})
+
+    def test_filter_by_access_type_and_visibility(self):
+        make("free")
+        make("paid", access_type=Resource.AccessType.SUBSCRIPTION)
+        make("research", visibility=Resource.Visibility.RESEARCHER)
+        self.assertEqual(self._titles(access_type="subscription"), ["paid"])
+        self.assertEqual(self._titles(visibility="researcher"), ["research"])
+
+    def test_filter_by_category(self):
+        history = Category.objects.create(name="History")
+        math = Category.objects.create(name="Math")
+        make("h", category=history)
+        make("m", category=math)
+        make("none")
+        self.assertEqual(self._titles(category=str(history.id)), ["h"])
+        self.assertEqual(
+            set(self._titles(category=f"{history.id},{math.id}")), {"h", "m"})
+
+    def test_filter_by_language(self):
+        make("fa book", language="fa")
+        make("en book", language="en")
+        self.assertEqual(self._titles(language="en"), ["en book"])
+
+    def test_filter_by_featured(self):
+        make("star", is_featured=True)
+        make("plain")
+        self.assertEqual(self._titles(is_featured="true"), ["star"])
+        self.assertEqual(self._titles(is_featured="false"), ["plain"])
+
+    def test_different_filters_are_combined_with_and(self):
+        make("Clean Code", file_type="pdf")
+        make("Clean Water", file_type="epub")
+        make("Draft Code", file_type="pdf", status=Resource.Status.DRAFT)
+        self.assertEqual(
+            self._titles(search="code", file_type="pdf", status="published"),
+            ["Clean Code"])
+
+    def test_default_order_is_newest_first(self):
+        make("first")
+        make("second")
+        make("third")
+        self.assertEqual(self._titles(), ["third", "second", "first"])
+        self.assertEqual(
+            self._titles(ordering="oldest"), ["first", "second", "third"])
+
+    def test_title_order_follows_persian_alphabet(self):
+        make("ت")
+        make("ب")
+        make("پ")
+        self.assertEqual(self._titles(ordering="title"), ["ب", "پ", "ت"])
+        self.assertEqual(self._titles(ordering="-title"), ["ت", "پ", "ب"])
+
+    def test_pagination(self):
+        for i in range(3):
+            make(f"book{i}")
+        res = self.client.get(PANEL_LIST_URL, {"page_size": 2})
+        data = res.json()
+        self.assertEqual(data["count"], 3)
+        self.assertEqual(len(data["results"]), 2)
+        self.assertIsNotNone(data["next"])
+
+    def test_filters_never_hide_the_librarian_scope_rules(self):
+        # a filter can only narrow the list; with no filter the list is
+        # still the full set, drafts included
+        make("d", status=Resource.Status.DRAFT)
+        make("p")
+        self.assertEqual(set(self._titles()), {"d", "p"})
+
+
+class PanelListErrorTests(APITestCase):
+    """Step 3 (LB-12): wrong parameters give one clear 400 answer."""
+
+    def setUp(self):
+        self.client.force_authenticate(make_account("lib", Role.LIBRARIAN))
+
+    def _errors(self, **params):
+        res = self.client.get(PANEL_LIST_URL, params)
+        self.assertEqual(res.status_code, 400)
+        return res.json()
+
+    def test_unknown_status(self):
+        self.assertIn("status", self._errors(status="deleted"))
+
+    def test_unknown_file_type(self):
+        self.assertIn("file_type", self._errors(file_type="doc"))
+
+    def test_unknown_file_status(self):
+        self.assertIn("file_status", self._errors(file_status="broken"))
+
+    def test_unknown_access_type_and_visibility(self):
+        self.assertIn("access_type", self._errors(access_type="secret"))
+        self.assertIn("visibility", self._errors(visibility="nobody"))
+
+    def test_category_must_be_numbers(self):
+        self.assertIn("category", self._errors(category="abc"))
+
+    def test_featured_must_be_true_or_false(self):
+        self.assertIn("is_featured", self._errors(is_featured="maybe"))
+
+    def test_unknown_ordering(self):
+        self.assertIn("ordering", self._errors(ordering="random"))
+
+    def test_all_problems_are_reported_together(self):
+        errors = self._errors(status="deleted", ordering="random")
+        self.assertIn("status", errors)
+        self.assertIn("ordering", errors)
+
+    def test_error_does_not_reveal_internals(self):
+        text = str(self._errors(status="deleted"))
+        self.assertNotIn("Traceback", text)
+        self.assertNotIn("SELECT", text)
+
+
+class PanelListStatusTests(APITestCase):
+    """Step 3 (LB-13): publication status and file-processing status."""
+
+    def setUp(self):
+        self.client.force_authenticate(make_account("lib", Role.LIBRARIAN))
+
+    def _rows(self):
+        res = self.client.get(PANEL_LIST_URL, {"ordering": "oldest"})
+        return res.json()["results"]
+
+    def test_publication_status_is_returned(self):
+        make("d", status=Resource.Status.DRAFT)
+        make("p")
+        make("a", status=Resource.Status.ARCHIVED)
+        self.assertEqual(
+            [r["status"] for r in self._rows()],
+            ["draft", "published", "archived"])
+
+    def test_file_status_is_no_file_without_a_file_format(self):
+        make("n")
+        self.assertEqual(self._rows()[0]["file_status"], "no_file")
+
+    def test_file_status_is_registered_with_a_file_format(self):
+        make("p", file_type="pdf")
+        row = self._rows()[0]
+        self.assertEqual(row["file_status"], "registered")
+        self.assertEqual(row["file_type"], "pdf")
+
+    def test_row_has_every_documented_field(self):
+        make("p", file_type="pdf")
+        self.assertEqual(set(self._rows()[0]), {
+            "id", "title", "authors", "category", "language", "status",
+            "file_status", "access_type", "visibility", "file_type",
+            "is_featured", "created_at"})
