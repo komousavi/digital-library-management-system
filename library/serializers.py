@@ -1,5 +1,9 @@
+import re
+
 from rest_framework import serializers
+
 from .models import Category, Resource
+from .services.access_control import check_content_access
 
 
 class CategorySerializer(serializers.ModelSerializer):
@@ -9,11 +13,51 @@ class CategorySerializer(serializers.ModelSerializer):
 
 
 class ResourceCardSerializer(serializers.ModelSerializer):
-    """Only the fields the home screen needs - nothing private."""
+    """What a book card on a list needs - nothing private."""
     category = serializers.StringRelatedField()
 
     class Meta:
         model = Resource
-        # field  access_type return to API
-        fields = ("id", "title", "authors", "category", "language", "access_type")
+        fields = ("id", "title", "authors", "category", "language",
+                  "access_type", "file_type")
 
+
+class ResourceDetailSerializer(serializers.ModelSerializer):
+    category = serializers.StringRelatedField()
+    keywords = serializers.SerializerMethodField()
+    can_read = serializers.SerializerMethodField()
+    can_read_reason = serializers.SerializerMethodField()
+    can_download = serializers.SerializerMethodField()
+    can_download_reason = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Resource
+        fields = ("id", "title", "authors", "category", "category_id",
+                  "language", "description", "keywords", "file_type",
+                  "access_type", "visibility", "created_at",
+                  "can_read", "can_read_reason",
+                  "can_download", "can_download_reason")
+
+    def get_keywords(self, obj):
+        # stored as "a, b، c" -> ["a", "b", "c"]
+        return [k.strip() for k in re.split(r"[,،]", obj.keywords) if k.strip()]
+
+    def _check(self, obj, operation):
+        cache = self.context.setdefault("_access_cache", {})
+        key = (obj.pk, operation)
+        if key not in cache:
+            user = self.context["request"].user
+            cache[key] = check_content_access(user, obj, operation)
+        return cache[key]
+
+    def get_can_read(self, obj):
+        return self._check(obj, "read")[0]
+
+    def get_can_read_reason(self, obj):
+        return self._check(obj, "read")[1]
+
+    def get_can_download(self, obj):
+        return self._check(obj, "download")[0]
+
+    def get_can_download_reason(self, obj):
+        return self._check(obj, "download")[1]
