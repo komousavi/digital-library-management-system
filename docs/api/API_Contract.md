@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Version** | 0.2 (Sprint 3, backend A part) |
-| **Last updated** | 2026-12-18 |
+| **Version** | 0.3 (Sprint 2 bug fixes + Sprint 3 backend A) |
+| **Last updated** | 2026-12-22 |
 | **Backend** | Django 6 + Django REST Framework, JWT (SimpleJWT), SQLite for local development |
 | **Apps covered** | `accounts` (users, login), `library` (books, home, search), `access` (subscriptions, researcher access) |
 | **Status** | Every example response below was copied from the running server. |
@@ -121,7 +121,7 @@ Creates a new `MEMBER` account. No token is returned; log in afterwards.
 | `username` | string | Yes | Must be unique |
 | `password` | string | Yes | At least 8 characters |
 | `password_confirm` | string | Yes | Must equal `password` |
-| `email` | string | No | Must be a valid email address if sent |
+| `email` | string | No | Must be a valid email address if sent, and must not be used by another account (upper/lower case is ignored) |
 | `first_name` | string | No | |
 | `last_name` | string | No | |
 
@@ -154,7 +154,8 @@ Creates a new `MEMBER` account. No token is returned; log in afterwards.
 | Status | Body | Cause |
 |---|---|---|
 | 400 | `{"username": ["A user with that username already exists."]}` | Username taken |
-| 400 | `{"password": ["رمز عبور و تکرار آن یکسان نیستند."]}` | `password` ≠ `password_confirm` |
+| 400 | `{"password": ["Password and password confirmation do not match."]}` | `password` ≠ `password_confirm` |
+| 400 | `{"email": ["A user with this email already exists."]}` | Email already used by another account (compared ignoring upper/lower case). An empty email is allowed and is not checked. |
 | 400 | `{"username": ["This field is required."], "password": ["Ensure this field has at least 8 characters."]}` | Missing or too-short fields |
 | 400 | `{"email": ["Enter a valid email address."]}` | Bad email format |
 
@@ -192,6 +193,14 @@ The reply has **no** `user` or `message` field. Call `GET /api/auth/profile/` to
 |---|---|---|
 | 401 | `{"detail": "No active account found with the given credentials"}` | Wrong username/password, or inactive account |
 | 400 | `{"username": ["This field is required."], "password": ["This field is required."]}` | Missing fields |
+| 400 | `{"username": ["This field may not be blank."], "password": ["This field may not be blank."]}` | Fields sent but empty (`""`) |
+| 405 | `{"detail": "Method \"GET\" not allowed."}` | Any method other than `POST` |
+
+**Notes for the Flutter app**
+
+- All login failures caused by credentials return the **same** `401` message: wrong password, unknown username and inactive account. This is intentional so the server does not reveal which usernames exist. The app must show one general message (for example "Invalid username or password") and must not try to tell these cases apart.
+- Decide by **status code**, not by message text: `401` means wrong credentials, `400` means a field problem (show each message next to its field), and a network or `5xx` error means the server is unavailable.
+- The login reply contains no user data. To show the user's name and role, call `GET /api/auth/profile/` right after a successful login.
 
 ---
 
@@ -248,6 +257,8 @@ Cancels the refresh token so it can no longer be used. The app must also delete 
 | 400 | `{"detail": "ارسال توکن refresh الزامی است."}` | `refresh` missing |
 | 400 | `{"detail": "توکن نامعتبر است یا قبلاً باطل شده است."}` | Invalid or already-cancelled refresh token |
 | 401 | `{"detail": "Authentication credentials were not provided."}` | No access token |
+
+The server blacklists the refresh token that is sent in the body. It does **not** check that this token belongs to the logged-in user, so the app must always send the refresh token it received at login. After a successful logout, trying to refresh with the same token returns `401` with `Token is blacklisted`.
 
 ---
 
@@ -645,7 +656,7 @@ The contract above describes **how the code behaves today**. The team still has 
 3. **Duplicate username.** The planning document suggested `409`. The code returns `400` with `{"username": [...]}`.
 4. **Login and register replies.** The planning document showed a `message` and a `user` object. The real replies are in section 3.
 5. **Login by email.** Not supported; username only.
-6. **Duplicate email on registration** is not rejected yet (planned bug fix BF-01).
+6. **Registration checks.** Passwords: only the 8-character minimum is enforced. Email addresses must be unique (ignoring upper/lower case) when one is given; an empty email is allowed.
 7. **Refresh rotation.** After a refresh the old refresh token is not cancelled.
 
 **Open product decisions (Sprint 3)**
@@ -701,3 +712,5 @@ One sentence: what it does and who may call it.
 |---|---|---|
 | 2026-12-09 | 0.1 | First version: accounts endpoints and the first library endpoints. |
 | 2026-12-18 | 0.2 | Library endpoints are open to guests. Added category `color`, book `access_type` and `file_type`, book details, search, filters and sorting, subscription plans, "my subscription" and "my researcher access". Documented visibility and read/download rules. Added the "not built yet" and "open decisions" sections. |
+| 2026-12-20 | 0.2.1 | Login contract reviewed against the running API (BF-03): added blank-field and 405 errors and notes for the Flutter app. Registration: added duplicate-email error and the English password message (BF-01). Logout: documented token ownership behaviour (BF-08). |
+| 2026-12-22 | 0.3 | Merged the Sprint 2 bug-fix updates (accounts: BF-01, BF-03, BF-08) with the Sprint 3 library and access sections. |
