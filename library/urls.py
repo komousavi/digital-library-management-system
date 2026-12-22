@@ -1,6 +1,7 @@
 from django.urls import path
 
-from .panel_views import PanelResourceListView
+from .panel_views import (PanelResourceCategoryView, PanelResourceDetailView,
+                          PanelResourceListView)
 from .views import (CategoryListView, HomeView, ResourceDetailView,
                     ResourceListView)
 
@@ -12,4 +13,9 @@ urlpatterns = [
          name="resource-detail"),
     path("panel/resources/", PanelResourceListView.as_view(),
          name="panel-resource-list"),
+    path("panel/resources/<int:pk>/", PanelResourceDetailView.as_view(),
+         name="panel-resource-detail"),
+    path("panel/resources/<int:pk>/category/",
+         PanelResourceCategoryView.as_view(),
+         name="panel-resource-category"),
 ]

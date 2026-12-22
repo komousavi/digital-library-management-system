@@ -18,6 +18,11 @@ FILE_REGISTERED = "registered"
 FILE_STATUSES = (FILE_NONE, FILE_REGISTERED)
 
 
+# LB-07 / LB-10: what a published resource must always keep. The publish
+# action itself (step 6) uses the same list.
+PUBLISHED_REQUIRED = ("title", "category", "language", "file_type")
+
+
 def manageable_resources(user):
     """LB-04: the resources a librarian (or admin) may manage in the panel.
 
@@ -34,6 +39,33 @@ def file_status(resource):
     """LB-13: the file-processing status shown next to the publication
     status (`status`) in the panel."""
     return FILE_REGISTERED if resource.file_type else FILE_NONE
+
+
+def cleared_published_fields(resource, changes):
+    """LB-07: a published resource must not lose information it already
+    has. Returns {field: message} for every required field that the
+    `changes` would empty (an empty field that is already empty is not a
+    problem, so old data can still be edited). Drafts and archived
+    resources may change freely."""
+    if resource.status != Resource.Status.PUBLISHED:
+        return {}
+    problems = {}
+    for field in PUBLISHED_REQUIRED:
+        if field in changes and not changes[field] and getattr(resource, field):
+            label = field.replace("_", " ")
+            problems[field] = f"A published resource must keep its {label}."
+    return problems
+
+
+def attach_category(resource, category):
+    """LB-08: put the resource in a category (one category per resource).
+    `category=None` removes it, which a published resource does not allow."""
+    problems = cleared_published_fields(resource, {"category": category})
+    if problems:
+        raise ValidationError(problems)
+    resource.category = category
+    resource.save(update_fields=["category"])
+    return resource
 
 
 # ------------------------------------------------------- list: search/filter

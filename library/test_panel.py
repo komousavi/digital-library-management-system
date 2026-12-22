@@ -32,6 +32,14 @@ def login(client, username, password=PASSWORD):
         format="json")
 
 
+def detail_url(resource):
+    return f"{PANEL_LIST_URL}{resource.pk}/"
+
+
+def category_url(resource):
+    return f"{PANEL_LIST_URL}{resource.pk}/category/"
+
+
 class LibrarianRoleTests(TestCase):
     """LB-01: who counts as a librarian, and what the permission allows."""
 
@@ -480,3 +488,290 @@ class PanelListStatusTests(APITestCase):
             "id", "title", "authors", "category", "language", "status",
             "file_status", "access_type", "visibility", "file_type",
             "is_featured", "created_at"})
+
+
+class PanelCreateTests(APITestCase):
+    """Step 4 (LB-06): creating a resource."""
+
+    def setUp(self):
+        self.client.force_authenticate(make_account("lib", Role.LIBRARIAN))
+
+    def _post(self, **body):
+        return self.client.post(PANEL_LIST_URL, body, format="json")
+
+    def test_only_a_title_is_needed(self):
+        res = self._post(title="Clean Code")
+        self.assertEqual(res.status_code, 201)
+        data = res.json()
+        self.assertEqual(data["title"], "Clean Code")
+        self.assertEqual(data["status"], "draft")
+        self.assertIsNone(data["category"])
+        self.assertEqual(data["file_status"], "no_file")
+        self.assertEqual(Resource.objects.count(), 1)
+
+    def test_all_fields_are_saved(self):
+        history = Category.objects.create(name="History")
+        res = self._post(
+            title="Qajar", authors="Someone", category=history.id,
+            language="FA ", description="About the Qajar period",
+            keywords="history, iran", file_type="pdf",
+            access_type="subscription", visibility="researcher",
+            is_featured=True)
+        self.assertEqual(res.status_code, 201, res.content)
+        resource = Resource.objects.get()
+        self.assertEqual(resource.authors, "Someone")
+        self.assertEqual(resource.category, history)
+        self.assertEqual(resource.language, "fa")
+        self.assertEqual(resource.description, "About the Qajar period")
+        self.assertEqual(resource.keywords, "history, iran")
+        self.assertEqual(resource.file_type, "pdf")
+        self.assertEqual(resource.access_type, "subscription")
+        self.assertEqual(resource.visibility, "researcher")
+        self.assertTrue(resource.is_featured)
+        self.assertEqual(res.json()["category_name"], "History")
+        self.assertEqual(res.json()["file_status"], "registered")
+
+    def test_new_resource_is_a_draft_that_readers_cannot_see(self):
+        self._post(title="Clean Code")
+        self.assertEqual(
+            self.client.get(PANEL_LIST_URL).json()["count"], 1)
+        self.client.force_authenticate(None)
+        public = self.client.get("/api/resources/").json()
+        self.assertEqual(public["results"], [])
+
+    def test_title_is_required(self):
+        res = self._post(authors="Someone")
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("title", res.json())
+        self.assertEqual(Resource.objects.count(), 0)
+
+    def test_blank_title_is_rejected(self):
+        res = self._post(title="   ")
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("title", res.json())
+
+    def test_too_long_title_is_rejected(self):
+        res = self._post(title="a" * 301)
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("title", res.json())
+
+    def test_status_cannot_be_chosen(self):
+        res = self._post(title="Sneaky", status="published")
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("status", res.json())
+        self.assertEqual(Resource.objects.count(), 0)
+
+    def test_unknown_category_is_rejected(self):
+        res = self._post(title="X", category=9999)
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("category", res.json())
+        self.assertEqual(Resource.objects.count(), 0)
+
+    def test_wrong_choices_are_rejected(self):
+        for field, value in (("file_type", "doc"), ("access_type", "secret"),
+                             ("visibility", "nobody")):
+            with self.subTest(field=field):
+                res = self._post(title="X", **{field: value})
+                self.assertEqual(res.status_code, 400)
+                self.assertIn(field, res.json())
+
+    def test_guest_cannot_create(self):
+        self.client.force_authenticate(None)
+        self.assertEqual(self._post(title="X").status_code, 401)
+        self.assertEqual(Resource.objects.count(), 0)
+
+    def test_member_cannot_create(self):
+        self.client.force_authenticate(make_account("member"))
+        self.assertEqual(self._post(title="X").status_code, 403)
+        self.assertEqual(Resource.objects.count(), 0)
+
+
+class PanelEditTests(APITestCase):
+    """Step 4 (LB-07): reading and editing a resource."""
+
+    def setUp(self):
+        self.client.force_authenticate(make_account("lib", Role.LIBRARIAN))
+        self.history = Category.objects.create(name="History")
+        self.draft = make("Draft", status=Resource.Status.DRAFT)
+        self.published = make(
+            "Published", category=self.history, language="fa",
+            file_type="pdf")
+
+    def _patch(self, resource, **body):
+        return self.client.patch(detail_url(resource), body, format="json")
+
+    def test_get_returns_the_whole_resource(self):
+        res = self.client.get(detail_url(self.published))
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertEqual(data["category"], self.history.id)
+        self.assertEqual(data["category_name"], "History")
+        self.assertEqual(data["status"], "published")
+        self.assertEqual(data["file_status"], "registered")
+
+    def test_patch_changes_only_the_sent_fields(self):
+        res = self._patch(self.draft, authors="New author")
+        self.assertEqual(res.status_code, 200)
+        self.draft.refresh_from_db()
+        self.assertEqual(self.draft.authors, "New author")
+        self.assertEqual(self.draft.title, "Draft")
+
+    def test_put_needs_the_title(self):
+        res = self.client.put(
+            detail_url(self.draft), {"authors": "A"}, format="json")
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("title", res.json())
+
+    def test_put_changes_the_whole_resource(self):
+        res = self.client.put(
+            detail_url(self.draft), {"title": "Renamed"}, format="json")
+        self.assertEqual(res.status_code, 200)
+        self.draft.refresh_from_db()
+        self.assertEqual(self.draft.title, "Renamed")
+
+    def test_status_cannot_be_changed_by_edit(self):
+        res = self._patch(self.draft, status="published")
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("status", res.json())
+        self.draft.refresh_from_db()
+        self.assertEqual(self.draft.status, "draft")
+
+    def test_id_and_created_at_are_ignored(self):
+        before = self.draft.created_at
+        self._patch(self.draft, id=9999, created_at="2000-01-01T00:00:00Z")
+        self.draft.refresh_from_db()
+        self.assertNotEqual(self.draft.pk, 9999)
+        self.assertEqual(self.draft.created_at, before)
+
+    def test_wrong_values_are_rejected_and_nothing_is_saved(self):
+        res = self._patch(self.draft, title="", access_type="secret")
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("title", res.json())
+        self.assertIn("access_type", res.json())
+        self.draft.refresh_from_db()
+        self.assertEqual(self.draft.title, "Draft")
+
+    def test_a_draft_may_empty_its_fields(self):
+        self.draft.language = "fa"
+        self.draft.save()
+        res = self._patch(self.draft, language="")
+        self.assertEqual(res.status_code, 200)
+
+    def test_archived_resource_can_still_be_edited(self):
+        archived = make("Old", status=Resource.Status.ARCHIVED)
+        self.assertEqual(
+            self._patch(archived, description="Notes").status_code, 200)
+
+    def test_published_resource_can_change_other_fields(self):
+        res = self._patch(self.published, description="Better text")
+        self.assertEqual(res.status_code, 200)
+
+    def test_published_resource_keeps_its_category(self):
+        res = self._patch(self.published, category=None)
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("category", res.json())
+        self.published.refresh_from_db()
+        self.assertEqual(self.published.category, self.history)
+
+    def test_published_resource_keeps_language_and_file_type(self):
+        res = self._patch(self.published, language="", file_type="")
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("language", res.json())
+        self.assertIn("file_type", res.json())
+        self.published.refresh_from_db()
+        self.assertEqual(self.published.language, "fa")
+        self.assertEqual(self.published.file_type, "pdf")
+
+    def test_old_published_data_without_a_file_type_can_be_edited(self):
+        old = make("Legacy")        # published, but no category or file type
+        self.assertEqual(self._patch(old, description="x").status_code, 200)
+        self.assertEqual(self._patch(old, file_type="").status_code, 200)
+
+    def test_unknown_resource_is_404(self):
+        res = self.client.patch(
+            f"{PANEL_LIST_URL}99999/", {"title": "x"}, format="json")
+        self.assertEqual(res.status_code, 404)
+
+    def test_guest_and_member_cannot_edit(self):
+        self.client.force_authenticate(None)
+        self.assertEqual(self._patch(self.draft, title="X").status_code, 401)
+        self.client.force_authenticate(make_account("member"))
+        self.assertEqual(self._patch(self.draft, title="X").status_code, 403)
+        self.assertEqual(
+            self.client.get(detail_url(self.draft)).status_code, 403)
+        self.draft.refresh_from_db()
+        self.assertEqual(self.draft.title, "Draft")
+
+
+class PanelCategoryTests(APITestCase):
+    """Step 4 (LB-08): attaching a category to a resource."""
+
+    def setUp(self):
+        self.client.force_authenticate(make_account("lib", Role.LIBRARIAN))
+        self.history = Category.objects.create(name="History")
+        self.math = Category.objects.create(name="Math")
+        self.draft = make("Draft", status=Resource.Status.DRAFT)
+
+    def _put(self, resource, body):
+        return self.client.put(category_url(resource), body, format="json")
+
+    def test_attach_a_category(self):
+        res = self._put(self.draft, {"category": self.history.id})
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json()["category"], self.history.id)
+        self.assertEqual(res.json()["category_name"], "History")
+        self.draft.refresh_from_db()
+        self.assertEqual(self.draft.category, self.history)
+
+    def test_attaching_again_replaces_the_category(self):
+        self._put(self.draft, {"category": self.history.id})
+        self._put(self.draft, {"category": self.math.id})
+        self.draft.refresh_from_db()
+        self.assertEqual(self.draft.category, self.math)
+
+    def test_null_removes_the_category_of_a_draft(self):
+        self._put(self.draft, {"category": self.history.id})
+        res = self._put(self.draft, {"category": None})
+        self.assertEqual(res.status_code, 200)
+        self.draft.refresh_from_db()
+        self.assertIsNone(self.draft.category)
+
+    def test_published_resource_cannot_lose_its_category(self):
+        published = make("Published", category=self.history)
+        res = self._put(published, {"category": None})
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("category", res.json())
+        published.refresh_from_db()
+        self.assertEqual(published.category, self.history)
+
+    def test_published_resource_can_change_its_category(self):
+        published = make("Published", category=self.history)
+        res = self._put(published, {"category": self.math.id})
+        self.assertEqual(res.status_code, 200)
+        published.refresh_from_db()
+        self.assertEqual(published.category, self.math)
+
+    def test_unknown_category_is_rejected(self):
+        res = self._put(self.draft, {"category": 9999})
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("category", res.json())
+
+    def test_category_is_required_in_the_body(self):
+        res = self._put(self.draft, {})
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("category", res.json())
+
+    def test_unknown_resource_is_404(self):
+        res = self.client.put(
+            f"{PANEL_LIST_URL}99999/category/",
+            {"category": self.history.id}, format="json")
+        self.assertEqual(res.status_code, 404)
+
+    def test_guest_and_member_cannot_attach(self):
+        body = {"category": self.history.id}
+        self.client.force_authenticate(None)
+        self.assertEqual(self._put(self.draft, body).status_code, 401)
+        self.client.force_authenticate(make_account("member"))
+        self.assertEqual(self._put(self.draft, body).status_code, 403)
+        self.draft.refresh_from_db()
+        self.assertIsNone(self.draft.category)
