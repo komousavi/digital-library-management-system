@@ -11,13 +11,13 @@ from .search import filter_by_text, persian_sort_key
 
 MAX_TEXT_LENGTH = 100
 
-# URL parameter -> Resource field it searches
+# URL parameter -> normalised Resource column it searches (see library/search.py)
 TEXT_PARAMS = {
-    "search": "title",        # basic search (title only)
-    "title": "title",         # advanced search fields
-    "author": "authors",
-    "keywords": "keywords",
-    "description": "description",
+    "search": "title_norm",        # basic search (title only)
+    "title": "title_norm",         # advanced search fields
+    "author": "authors_norm",
+    "keywords": "keywords_norm",
+    "description": "description_norm",
 }
 ORDERINGS = ("newest", "oldest", "title", "-title")
 
@@ -41,7 +41,7 @@ def _choice_filter(queryset, params, errors, name, field, allowed):
 def build_resource_queryset(base, params):
     errors, queryset = {}, base
 
-    for number, (param, field) in enumerate(TEXT_PARAMS.items()):
+    for param, field in TEXT_PARAMS.items():
         raw = params.get(param)
         if raw is None:
             continue
@@ -49,7 +49,7 @@ def build_resource_queryset(base, params):
         if len(raw) > MAX_TEXT_LENGTH:
             errors[param] = f"At most {MAX_TEXT_LENGTH} characters."
             continue
-        queryset = filter_by_text(queryset, field, raw, alias=f"norm_{number}")
+        queryset = filter_by_text(queryset, field, raw)
 
     category = params.get("category")
     if category is not None:

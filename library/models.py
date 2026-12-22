@@ -1,6 +1,8 @@
 from django.core.validators import RegexValidator
 from django.db import models
 
+from .search import normalize_text
+
 hex_color_validator = RegexValidator(
     regex=r"^#[0-9A-Fa-f]{6}$",
     message="Color must be a HEX code like #B6C79E.",
@@ -69,6 +71,12 @@ class Resource(models.Model):
     file_type = models.CharField(
         max_length=10, choices=FileType.choices, blank=True)
 
+    # Normalised copies used only by search; filled in by save(). Never edit.
+    title_norm = models.TextField(blank=True, default="", editable=False)
+    authors_norm = models.TextField(blank=True, default="", editable=False)
+    keywords_norm = models.TextField(blank=True, default="", editable=False)
+    description_norm = models.TextField(blank=True, default="", editable=False)
+
     is_featured = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -77,4 +85,26 @@ class Resource(models.Model):
 
     def __str__(self):
         return self.title
+
+    # normalised column -> the text field it is built from. When a field
+    # changes meaning (e.g. authors becomes a relation), change it HERE.
+    SEARCH_FIELDS = {
+        "title_norm": "title",
+        "authors_norm": "authors",
+        "keywords_norm": "keywords",
+        "description_norm": "description",
+    }
+
+    def refresh_search_fields(self):
+        for norm, source in self.SEARCH_FIELDS.items():
+            setattr(self, norm, normalize_text(getattr(self, source) or ""))
+
+    def save(self, *args, **kwargs):
+        self.refresh_search_fields()
+        update_fields = kwargs.get("update_fields")
+        if update_fields is not None and \
+                set(update_fields) & set(self.SEARCH_FIELDS.values()):
+            # a partial save that touches a source text must save the copy too
+            kwargs["update_fields"] = set(update_fields) | set(self.SEARCH_FIELDS)
+        super().save(*args, **kwargs)
 
