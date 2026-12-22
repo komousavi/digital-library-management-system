@@ -1,7 +1,49 @@
-venv/
+# Miscellaneous
+*.class
+*.log
 *.pyc
-__pycache__/
-.env
-*.sqlite3
-.vscode/
+*.swp
+.DS_Store
+.atom/
+.build/
+.buildlog/
+.history
+.svn/
+.swiftpm/
+migrate_working_dir/
+
+# IntelliJ related
+*.iml
+*.ipr
+*.iws
 .idea/
+
+# VS Code
+.vscode/
+
+# Python / Django
+venv/
+__pycache__/
+*.sqlite3
+.env
+
+# Flutter/Dart/Pub related
+/doc/api/
+/ios/Flutter/.last_build_id
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.pub-cache/
+.pub/
+/build/
+
+# Symbolication related
+app.*.symbols
+
+# Obfuscation related
+app.*.map.json
+
+# Android build artifacts
+/android/app/debug
+/android/app/profile
+/android/app/release
