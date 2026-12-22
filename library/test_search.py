@@ -1,4 +1,8 @@
 """Search, filters and sorting."""
+import sqlite3
+import unittest
+
+from django.db import connection
 from rest_framework.test import APITestCase
 
 from library.models import Category, Resource
@@ -199,3 +203,74 @@ class OrderingTests(APITestCase):
         make("ا", language="en")
         self.assertEqual(found(self.client, language="fa", ordering="title"),
                          ["الف", "ب"])
+
+
+class SearchColumnTests(APITestCase):
+    """The normalised copies that search runs on (see library/search.py)."""
+
+    def test_columns_are_filled_on_create(self):
+        r = make("كتاب الف", authors="هدايت", keywords="رمان، ادبيات",
+                 description="يک توضیح")
+        r.refresh_from_db()
+        self.assertEqual(r.title_norm, "کتاب الف")
+        self.assertEqual(r.authors_norm, "هدایت")
+        self.assertEqual(r.keywords_norm, "رمان، ادبیات")
+        self.assertEqual(r.description_norm, "یک توضیح")
+
+    def test_columns_follow_edits(self):
+        r = make("قدیمی")
+        r.title = "جدید"
+        r.save()
+        self.assertEqual(found(self.client, search="جدید"), ["جدید"])
+        self.assertEqual(found(self.client, search="قدیمی"), [])
+
+    def test_partial_save_keeps_the_copy_in_step(self):
+        r = make("قدیمی")
+        r.title = "جدید"
+        r.save(update_fields=["title"])
+        r.refresh_from_db()
+        self.assertEqual(r.title_norm, "جدید")
+
+    def test_partial_save_of_other_fields_leaves_search_alone(self):
+        r = make("کتاب")
+        r.is_featured = True
+        r.save(update_fields=["is_featured"])
+        self.assertEqual(found(self.client, search="کتاب"), ["کتاب"])
+
+    def test_rebuild_command_repairs_bulk_updates(self):
+        from django.core.management import call_command
+        r = make("قدیمی")
+        Resource.objects.filter(pk=r.pk).update(title="جدید")  # skips save()
+        self.assertEqual(found(self.client, search="جدید"), [])
+        call_command("rebuild_search_fields")
+        self.assertEqual(found(self.client, search="جدید"), ["جدید"])
+
+    def test_search_sql_has_no_nested_functions(self):
+        """Regression: the old query nested ~33 REPLACE() calls, which made
+        some SQLite builds fail with 'parser stack overflow'."""
+        from library.query import build_resource_queryset
+        qs = build_resource_queryset(
+            Resource.objects.all(),
+            {"search": "نرم افزار", "author": "هدایت", "keywords": "رمان",
+             "description": "کوتاه"})
+        sql = str(qs.query).upper()
+        self.assertNotIn("REPLACE(", sql)
+        self.assertNotIn("LOWER(", sql)
+
+    @unittest.skipUnless(
+        connection.vendor == "sqlite" and hasattr(sqlite3, "SQLITE_LIMIT_EXPR_DEPTH"),
+        "needs SQLite with adjustable expression depth (Python 3.11+)")
+    def test_search_works_with_a_very_small_sql_depth_limit(self):
+        make("مهندسی نرم‌افزار", authors="سامرویل", keywords="مهندسی",
+             description="مرجع")
+        connection.ensure_connection()
+        raw = connection.connection
+        old = raw.getlimit(sqlite3.SQLITE_LIMIT_EXPR_DEPTH)
+        raw.setlimit(sqlite3.SQLITE_LIMIT_EXPR_DEPTH, 20)
+        try:
+            self.assertEqual(
+                found(self.client, search="نرم افزار", author="سامرویل",
+                      keywords="مهندسی", description="مرجع"),
+                ["مهندسی نرم‌افزار"])
+        finally:
+            raw.setlimit(sqlite3.SQLITE_LIMIT_EXPR_DEPTH, old)

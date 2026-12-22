@@ -4,14 +4,16 @@ Persian-friendly text matching.
 Persian text arrives in many spellings of the "same" word:
   ي / ك (Arabic yeh/kaf) vs ی / ک (Persian), diacritics, tatweel,
   the half-space (ZWNJ) in "نرم‌افزار" vs a normal space, آ vs ا ...
-We normalise BOTH the user's query (in Python) and the stored column
-(inside the database, with nested REPLACE calls) the same way, then require
-every word of the query to appear. No extra columns, nothing to keep in sync.
+
+How it works: every book stores a NORMALISED copy of its searchable texts
+(Resource.title_norm, authors_norm, keywords_norm, description_norm), filled
+in automatically whenever the book is saved. The user's query is normalised
+the same way, and a book matches when EVERY word of the query appears in the
+stored copy. The database only runs a plain LIKE, so there is no deep SQL
+expression for the database to choke on (an older version nested ~33 REPLACE()
+calls and crashed some SQLite builds with "parser stack overflow").
 """
 import unicodedata
-
-from django.db.models import F, TextField, Value
-from django.db.models.functions import Lower, Replace
 
 _CHAR_MAP = {
     "ي": "ی", "ى": "ی", "ك": "ک", "ة": "ه", "ۀ": "ه", "ؤ": "و",
@@ -27,32 +29,17 @@ _TRANSLATE = str.maketrans(
 
 
 def normalize_text(value):
-    """Python side: normalise a query (or a title) for comparison."""
+    """Normalise a text (a query, or a title/author/... before it is stored)."""
     value = unicodedata.normalize("NFKC", value or "")
     value = value.translate(_TRANSLATE).lower()
     return " ".join(value.split())
 
 
-def db_normalize(expression):
-    """Database side: the same normalisation as an SQL expression."""
-    out = TextField()   # title is a CharField, description a TextField
-    for src, dst in _CHAR_MAP.items():
-        expression = Replace(expression, Value(src), Value(dst),
-                             output_field=out)
-    for ch in _DIACRITICS:
-        expression = Replace(expression, Value(ch), Value(""),
-                             output_field=out)
-    return Lower(expression, output_field=out)
-
-
-def filter_by_text(queryset, field, raw_value, alias):
-    """Keep rows whose `field` contains EVERY word of `raw_value`."""
-    tokens = normalize_text(raw_value).split()
-    if not tokens:
-        return queryset
-    queryset = queryset.annotate(**{alias: db_normalize(F(field))})
-    for token in tokens:
-        queryset = queryset.filter(**{f"{alias}__contains": token})
+def filter_by_text(queryset, norm_field, raw_value):
+    """Keep rows whose normalised column `norm_field` contains EVERY word of
+    `raw_value`. (`norm_field` is one of Resource.SEARCH_FIELDS' keys.)"""
+    for token in normalize_text(raw_value).split():
+        queryset = queryset.filter(**{f"{norm_field}__contains": token})
     return queryset
 
 
