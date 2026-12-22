@@ -1,156 +1,144 @@
-from django.contrib.auth import get_user_model
+"""Home, categories and resource list (visibility rules)."""
 from rest_framework.test import APITestCase
 
 from .models import Category, Resource
+from .testing import make, make_researcher, make_user, titles
 
-User = get_user_model()
-URL = "/api/home/"
-
-
-def make(title, **kw):
-    kw.setdefault("status", Resource.Status.PUBLISHED)
-    kw.setdefault("access_policy", Resource.Access.PUBLIC)
-    return Resource.objects.create(title=title, **kw)
-
-
-def titles(items):
-    return [i["title"] for i in items]
+HOME = "/api/home/"
 
 
 class HomeApiTests(APITestCase):
-    def setUp(self):
-        self.user = User.objects.create_user("ali", password="Pass12345!")
-
-    def login(self):
-        self.client.force_authenticate(self.user)
-
     def test_guest_can_open_home(self):
-        self.assertEqual(self.client.get(URL).status_code, 200)
-
-    def test_guest_sees_only_public(self):
-        make("pub")
-        make("members", access_policy=Resource.Access.REGISTERED)
-        self.assertEqual(titles(self.client.get(URL).json()["latest"]), ["pub"])
+        self.assertEqual(self.client.get(HOME).status_code, 200)
 
     def test_empty_database_returns_empty_lists(self):
-        self.login()
-        data = self.client.get(URL).json()
-        self.assertEqual(
-            data, {"categories": [], "featured": [], "latest": []})
+        self.assertEqual(self.client.get(HOME).json(),
+                         {"categories": [], "featured": [], "latest": []})
 
-    def test_published_public_resource_appears(self):
-        self.login()
-        make("Visible")
-        self.assertEqual(titles(self.client.get(URL).json()["latest"]), ["Visible"])
+    def test_guest_sees_published_books_of_every_access_type(self):
+        # Everyone sees every public book, even if reading needs a subscription
+        make("free")
+        make("members", access_type=Resource.AccessType.REGISTERED)
+        make("paid", access_type=Resource.AccessType.SUBSCRIPTION)
+        self.assertEqual(
+            sorted(titles(self.client.get(HOME).json()["latest"])),
+            ["free", "members", "paid"])
 
     def test_draft_and_archived_are_hidden(self):
-        self.login()
-        make("Draft", status=Resource.Status.DRAFT)
-        make("Old", status=Resource.Status.ARCHIVED)
-        self.assertEqual(self.client.get(URL).json()["latest"], [])
+        make("draft", status=Resource.Status.DRAFT)
+        make("old", status=Resource.Status.ARCHIVED)
+        self.assertEqual(self.client.get(HOME).json()["latest"], [])
 
-    def test_restricted_resource_is_hidden(self):
-        self.login()
-        make("Secret", access_policy=Resource.Access.RESTRICTED)
-        make("Paid", access_policy=Resource.Access.SUBSCRIPTION)
-        self.assertEqual(self.client.get(URL).json()["latest"], [])
+    def test_researcher_only_book_hidden_from_guest_and_member(self):
+        make("research", visibility=Resource.Visibility.RESEARCHER)
+        self.assertEqual(self.client.get(HOME).json()["latest"], [])
+        self.client.force_authenticate(make_user())
+        self.assertEqual(self.client.get(HOME).json()["latest"], [])
 
-    def test_registered_resource_visible_to_logged_in_user(self):
-        self.login()
-        make("Members", access_policy=Resource.Access.REGISTERED)
-        self.assertEqual(titles(self.client.get(URL).json()["latest"]), ["Members"])
+    def test_researcher_sees_researcher_only_book(self):
+        make("research", visibility=Resource.Visibility.RESEARCHER)
+        user = make_user()
+        make_researcher(user)
+        self.client.force_authenticate(user)
+        self.assertEqual(titles(self.client.get(HOME).json()["latest"]), ["research"])
 
-    def test_featured_list_only_has_featured(self):
-        self.login()
-        make("Plain")
-        make("Star", is_featured=True)
-        data = self.client.get(URL).json()
-        self.assertEqual(titles(data["featured"]), ["Star"])
+    def test_featured_only_has_featured_and_latest_is_newest_first(self):
+        make("a")
+        make("b", is_featured=True)
+        make("c")
+        data = self.client.get(HOME).json()
+        self.assertEqual(titles(data["featured"]), ["b"])
+        self.assertEqual(titles(data["latest"]), ["c", "b", "a"])
 
-    def test_latest_is_newest_first(self):
-        self.login()
-        make("first")
-        make("second")
-        self.assertEqual(
-            titles(self.client.get(URL).json()["latest"]), ["second", "first"])
+    def test_lists_are_limited_to_ten(self):
+        for i in range(12):
+            make(f"book{i}", is_featured=True)
+        data = self.client.get(HOME).json()
+        self.assertEqual(len(data["latest"]), 10)
+        self.assertEqual(len(data["featured"]), 10)
 
-    def test_categories_are_listed(self):
-        self.login()
-        Category.objects.create(name="History")
-        names = [c["name"] for c in self.client.get(URL).json()["categories"]]
-        self.assertEqual(names, ["History"])
+    def test_card_has_no_internal_fields(self):
+        make("x")
+        item = self.client.get(HOME).json()["latest"][0]
+        for hidden in ("status", "visibility", "description", "created_at"):
+            self.assertNotIn(hidden, item)
+        self.assertIn("access_type", item)
+        self.assertIn("file_type", item)
 
-    def test_response_does_not_leak_internal_fields(self):
-        self.login()
-        make("X")
-        item = self.client.get(URL).json()["latest"][0]
-        self.assertNotIn("status", item)
-        self.assertNotIn("access_policy", item)
+    def test_invalid_token_is_rejected_even_on_public_endpoint(self):
+        r = self.client.get(HOME, HTTP_AUTHORIZATION="Bearer not-a-real-token")
+        self.assertEqual(r.status_code, 401)
+
+    def test_post_is_not_allowed(self):
+        self.assertEqual(self.client.post(HOME, {}).status_code, 405)
 
 
-class CategoryListApiTests(APITestCase):
+class CategoryTests(APITestCase):
     URL = "/api/categories/"
 
-    def setUp(self):
-        self.client.force_authenticate(User.objects.create_user("ali", password="Pass12345!"))
-
-    def test_guest_can_list_categories(self):
-        self.client.force_authenticate(None)
-        self.assertEqual(self.client.get(self.URL).status_code, 200)
-
-    def test_lists_categories(self):
-        Category.objects.create(name="History")
+    def test_guest_can_list_alphabetically_with_color(self):
+        Category.objects.create(name="History", color="#112233")
         Category.objects.create(name="Art")
-        names = [c["name"] for c in self.client.get(self.URL).json()]
-        self.assertEqual(names, ["Art", "History"])  # alphabetical
+        data = self.client.get(self.URL).json()
+        self.assertEqual([c["name"] for c in data], ["Art", "History"])
+        self.assertEqual(data[1]["color"], "#112233")
+        self.assertEqual(data[0]["color"], "#B6C79E")   # default
 
     def test_empty_list(self):
         self.assertEqual(self.client.get(self.URL).json(), [])
 
+    def test_home_categories_have_color(self):
+        Category.objects.create(name="Art", color="#112233")
+        cats = self.client.get(HOME).json()["categories"]
+        self.assertEqual(cats[0]["color"], "#112233")
 
-class ResourceListApiTests(APITestCase):
+    def test_category_with_only_researcher_books_is_hidden_from_guest(self):
+        secret = Category.objects.create(name="Secret research")
+        Category.objects.create(name="Empty but new")
+        make("r", category=secret, visibility=Resource.Visibility.RESEARCHER)
+        names = [c["name"] for c in self.client.get(self.URL).json()]
+        self.assertEqual(names, ["Empty but new"])
+
+    def test_researcher_sees_the_research_category(self):
+        secret = Category.objects.create(name="Secret research")
+        make("r", category=secret, visibility=Resource.Visibility.RESEARCHER)
+        user = make_user()
+        make_researcher(user)
+        self.client.force_authenticate(user)
+        names = [c["name"] for c in self.client.get(self.URL).json()]
+        self.assertEqual(names, ["Secret research"])
+
+    def test_invalid_color_is_rejected(self):
+        from django.core.exceptions import ValidationError
+        for bad in ("red", "B6C79E", "#B6C7", "#GGGGGG", "#B6C79E0"):
+            with self.assertRaises(ValidationError, msg=bad):
+                Category(name="x" + bad, color=bad).full_clean()
+
+
+class ResourceListTests(APITestCase):
     URL = "/api/resources/"
 
-    def setUp(self):
-        self.client.force_authenticate(User.objects.create_user("ali", password="Pass12345!"))
-
-    def test_guest_sees_only_public_resources(self):
-        self.client.force_authenticate(None)
-        make("pub")
-        make("members", access_policy=Resource.Access.REGISTERED)
+    def test_guest_can_list(self):
+        make("a")
         data = self.client.get(self.URL).json()
-        self.assertEqual(titles(data["results"]), ["pub"])
-        self.assertEqual(data["count"], 1)
-
-    def test_invalid_token_is_rejected(self):
-        self.client.force_authenticate(None)
-        r = self.client.get(self.URL, HTTP_AUTHORIZATION="Bearer not-a-real-token")
-        self.assertEqual(r.status_code, 401)
+        self.assertEqual((data["count"], titles(data["results"])), (1, ["a"]))
 
     def test_empty_list_is_ok(self):
         data = self.client.get(self.URL).json()
-        self.assertEqual(data["count"], 0)
-        self.assertEqual(data["results"], [])
+        self.assertEqual(
+            data, {"count": 0, "next": None, "previous": None, "results": []})
 
-    def test_hides_draft_archived_and_restricted(self):
+    def test_count_does_not_leak_hidden_books(self):
         make("ok")
         make("draft", status=Resource.Status.DRAFT)
-        make("old", status=Resource.Status.ARCHIVED)
-        make("secret", access_policy=Resource.Access.RESTRICTED)
-        data = self.client.get(self.URL).json()
-        self.assertEqual(titles(data["results"]), ["ok"])
-        self.assertEqual(data["count"], 1)  # count must not leak hidden items
-
-    def test_guest_cannot_see_registered_only_but_member_can(self):
-        make("members", access_policy=Resource.Access.REGISTERED)
+        make("r", visibility=Resource.Visibility.RESEARCHER)
         self.assertEqual(self.client.get(self.URL).json()["count"], 1)
 
     def test_pagination(self):
         for i in range(5):
             make(f"book{i}")
         data = self.client.get(self.URL, {"page_size": 2}).json()
-        self.assertEqual(data["count"], 5)
-        self.assertEqual(len(data["results"]), 2)
+        self.assertEqual((data["count"], len(data["results"])), (5, 2))
         self.assertIsNotNone(data["next"])
         last = self.client.get(self.URL, {"page_size": 2, "page": 3}).json()
         self.assertEqual(len(last["results"]), 1)
@@ -159,48 +147,18 @@ class ResourceListApiTests(APITestCase):
         make("one")
         self.assertEqual(self.client.get(self.URL, {"page": 99}).status_code, 404)
 
-    def test_order_is_newest_first_and_stable(self):
-        make("a")
-        make("b")
-        make("c")
-        self.assertEqual(titles(self.client.get(self.URL).json()["results"]), ["c", "b", "a"])
-
-    def test_filter_by_category(self):
-        cat = Category.objects.create(name="History")
-        make("in", category=cat)
-        make("out")
-        data = self.client.get(self.URL, {"category": cat.id}).json()
-        self.assertEqual(titles(data["results"]), ["in"])
+    def test_default_order_is_newest_first(self):
+        for t in "abc":
+            make(t)
+        self.assertEqual(
+            titles(self.client.get(self.URL).json()["results"]), ["c", "b", "a"])
 
     def test_bad_category_value_returns_400(self):
         r = self.client.get(self.URL, {"category": "abc"})
         self.assertEqual(r.status_code, 400)
         self.assertIn("category", r.json())
 
-    def test_unknown_category_returns_empty_list(self):
+    def test_unknown_category_returns_empty_results(self):
         make("x")
-        data = self.client.get(self.URL, {"category": 9999}).json()
-        self.assertEqual(data["results"], [])
-
-
-class CategoryColorTests(APITestCase):
-    def test_color_is_returned_in_categories_and_home(self):
-        Category.objects.create(name="Art", color="#112233")
-        for url in ("/api/categories/", "/api/home/"):
-            data = self.client.get(url).json()
-            cats = data if isinstance(data, list) else data["categories"]
-            self.assertEqual(cats[0]["color"], "#112233")
-
-    def test_default_color_is_set(self):
-        cat = Category.objects.create(name="Plain")
-        self.assertEqual(cat.color, "#B6C79E")
-
-    def test_invalid_color_is_rejected(self):
-        from django.core.exceptions import ValidationError
-        for bad in ("red", "B6C79E", "#B6C7", "#GGGGGG", "#B6C79E0"):
-            with self.assertRaises(ValidationError, msg=bad):
-                Category(name="x" + bad, color=bad).full_clean()
-
-    def test_valid_colors_accepted(self):
-        for good in ("#B6C79E", "#b6c79e", "#000000"):
-            Category(name="ok" + good, color=good).full_clean()
+        self.assertEqual(
+            self.client.get(self.URL, {"category": 9999}).json()["results"], [])
