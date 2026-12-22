@@ -1,52 +1,46 @@
-"""Business rules of the librarian panel."""
-from django.db.models import Q
+"""Business rules of the librarian panel (no HTTP code lives here)."""
+from django.db import transaction
+from django.db.models import Count, Q
 from rest_framework.exceptions import ValidationError
 
-from .models import Resource
+from .models import Category, Resource
 from .search import persian_sort_key
 
 MAX_TEXT_LENGTH = 100
 SEARCH_FIELDS = ("title", "authors", "keywords")
 ORDERINGS = ("newest", "oldest", "title", "-title")
 
-# LB-13: file-processing status. The system has no file upload yet, so for
-# now a resource either has no file format recorded or has one registered.
-# The real processing states (pending, processing, ready, failed) arrive
-# with the file upload feature and will only change file_status() below.
+# File-processing status shown in the panel (LB-13). There is no file upload
+# yet, so a resource either has no file format recorded or has one
+# registered. The real processing states (pending, processing, ready,
+# failed) arrive with the upload feature and only change file_status().
 FILE_NONE = "no_file"
 FILE_REGISTERED = "registered"
 FILE_STATUSES = (FILE_NONE, FILE_REGISTERED)
 
-
-# LB-07 / LB-10: what a published resource must always keep. The publish
-# action itself (step 6) uses the same list.
+# Fields a published resource must always have (LB-07, LB-10).
 PUBLISHED_REQUIRED = ("title", "category", "language", "file_type")
 
 
+# ------------------------------------------------------------------ scope
 def manageable_resources(user):
-    """LB-04: the resources a librarian (or admin) may manage in the panel.
-
-    Decision: every librarian manages ALL resources, whatever their status
-    (draft, published, archived), visibility or access type. Nothing is
-    hidden here, unlike access_control.visible_resources(), which is only
-    for readers. `user` is kept as a parameter so the scope can be narrowed
-    later (for example "only my own resources") without changing the views.
-    """
+    """LB-04: every librarian (and admin) manages ALL resources, whatever
+    their status, visibility or access type. `user` is a parameter so the
+    scope can be narrowed later without changing the views."""
     return Resource.objects.select_related("category").all()
 
 
 def file_status(resource):
-    """LB-13: the file-processing status shown next to the publication
-    status (`status`) in the panel."""
+    """LB-13: file-processing status of a resource."""
     return FILE_REGISTERED if resource.file_type else FILE_NONE
 
 
+# ------------------------------------------------- publication life cycle
 def cleared_published_fields(resource, changes):
-    """LB-07: a published resource must not lose information it already
-    has. Returns {field: message} for every required field that the
-    `changes` would empty (an empty field that is already empty is not a
-    problem, so old data can still be edited). Drafts and archived
-    resources may change freely."""
+    """LB-07: returns {field: message} for every required field that
+    `changes` would empty on a published resource. A field that is already
+    empty is not a problem, so old data can still be edited. Drafts and
+    archived resources may change freely."""
     if resource.status != Resource.Status.PUBLISHED:
         return {}
     problems = {}
@@ -57,9 +51,46 @@ def cleared_published_fields(resource, changes):
     return problems
 
 
+def publication_problems(resource):
+    """LB-09 / LB-10: {field: message} for what is still missing before the
+    resource can be published. Empty means it is ready."""
+    return {
+        field: f"A {field.replace('_', ' ')} is required to publish."
+        for field in PUBLISHED_REQUIRED
+        if not getattr(resource, field)
+    }
+
+
+@transaction.atomic
+def publish_resource(resource):
+    """LB-10: make a draft or archived resource visible to readers.
+    Refused with the missing fields while it is incomplete. Publishing a
+    published resource changes nothing, so a double click is harmless."""
+    resource = Resource.objects.select_for_update().get(pk=resource.pk)
+    if resource.status == Resource.Status.PUBLISHED:
+        return resource
+    problems = publication_problems(resource)
+    if problems:
+        raise ValidationError(problems)
+    resource.status = Resource.Status.PUBLISHED
+    resource.save(update_fields=["status"])
+    return resource
+
+
+@transaction.atomic
+def archive_resource(resource):
+    """LB-11: take a resource away from readers without deleting anything.
+    It can be published again later. Archiving twice changes nothing."""
+    resource = Resource.objects.select_for_update().get(pk=resource.pk)
+    if resource.status != Resource.Status.ARCHIVED:
+        resource.status = Resource.Status.ARCHIVED
+        resource.save(update_fields=["status"])
+    return resource
+
+
 def attach_category(resource, category):
-    """LB-08: put the resource in a category (one category per resource).
-    `category=None` removes it, which a published resource does not allow."""
+    """LB-08: put the resource in a category (one per resource). `None`
+    removes it, which a published resource does not allow."""
     problems = cleared_published_fields(resource, {"category": category})
     if problems:
         raise ValidationError(problems)
@@ -68,24 +99,51 @@ def attach_category(resource, category):
     return resource
 
 
-# ------------------------------------------------------- list: search/filter
-def _split(value):
-    return [v.strip() for v in value.split(",") if v.strip()]
-
-
+# ------------------------------------------------------------- categories
 def _spellings(word):
-    """The spellings of one word that may be stored in the database.
-    Persian ی/ک and Arabic ي/ك look the same but are different letters, so
-    a librarian typing one form must still find the other."""
+    """The spellings of a word that may be stored in the database.
+    Persian ی/ک and Arabic ي/ك look the same but are different letters."""
     persian = word.replace("ي", "ی").replace("ى", "ی").replace("ك", "ک")
     arabic = persian.replace("ی", "ي").replace("ک", "ك")
     return {word, persian, arabic}
 
 
+def categories_with_counts():
+    """All categories with the number of resources in each one."""
+    return Category.objects.annotate(resource_count=Count("resources"))
+
+
+def category_name_taken(name, exclude_pk=None):
+    """True when another category already has this name, ignoring letter
+    case and the Persian/Arabic spelling of ی and ک."""
+    match = Q()
+    for spelling in _spellings(name):
+        match |= Q(name__iexact=spelling)
+    return Category.objects.filter(match).exclude(pk=exclude_pk).exists()
+
+
+@transaction.atomic
+def delete_category(category):
+    """Deletes an EMPTY category. A category that still has resources is
+    refused, because the database would silently remove the category from
+    those resources, even from published ones that must keep it."""
+    category = Category.objects.select_for_update().get(pk=category.pk)
+    count = category.resources.count()
+    if count:
+        raise ValidationError({
+            "category": f"This category still has {count} resource(s). "
+                        "Move them to another category first."})
+    category.delete()
+
+
+# ------------------------------------------------------- list: search/filter
+def _split(value):
+    return [v.strip() for v in value.split(",") if v.strip()]
+
+
 def _search(queryset, errors, raw):
     """?search=words - every word must appear in the title, the authors or
-    the keywords. The half-space (ZWNJ) counts as a space, so "نرم افزار"
-    finds "نرم‌افزار"."""
+    the keywords. The half-space (ZWNJ) counts as a space."""
     text = raw.strip()
     if len(text) > MAX_TEXT_LENGTH:
         errors["search"] = f"At most {MAX_TEXT_LENGTH} characters."
@@ -104,8 +162,7 @@ def _choice_filter(queryset, params, errors, name, field, allowed):
     if raw is None:
         return queryset
     values = [v.lower() for v in _split(raw)]
-    bad = [v for v in values if v not in allowed]
-    if not values or bad:
+    if not values or any(v not in allowed for v in values):
         errors[name] = f"Allowed values: {', '.join(allowed)}."
         return queryset
     return queryset.filter(**{f"{field}__in": values})   # several = OR

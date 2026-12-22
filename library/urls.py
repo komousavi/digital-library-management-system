@@ -1,7 +1,6 @@
 from django.urls import path
 
-from .panel_views import (PanelResourceCategoryView, PanelResourceDetailView,
-                          PanelResourceListView)
+from . import panel_views as panel
 from .views import (CategoryListView, HomeView, ResourceDetailView,
                     ResourceListView)
 
@@ -11,11 +10,26 @@ urlpatterns = [
     path("resources/", ResourceListView.as_view(), name="resource-list"),
     path("resources/<int:pk>/", ResourceDetailView.as_view(),
          name="resource-detail"),
-    path("panel/resources/", PanelResourceListView.as_view(),
+
+    # Librarian panel
+    path("panel/resources/", panel.PanelResourceListView.as_view(),
          name="panel-resource-list"),
-    path("panel/resources/<int:pk>/", PanelResourceDetailView.as_view(),
+    path("panel/resources/<int:pk>/", panel.PanelResourceDetailView.as_view(),
          name="panel-resource-detail"),
     path("panel/resources/<int:pk>/category/",
-         PanelResourceCategoryView.as_view(),
+         panel.PanelResourceCategoryView.as_view(),
          name="panel-resource-category"),
+    path("panel/resources/<int:pk>/preview/",
+         panel.PanelResourcePreviewView.as_view(),
+         name="panel-resource-preview"),
+    path("panel/resources/<int:pk>/publish/",
+         panel.PanelResourcePublishView.as_view(),
+         name="panel-resource-publish"),
+    path("panel/resources/<int:pk>/archive/",
+         panel.PanelResourceArchiveView.as_view(),
+         name="panel-resource-archive"),
+    path("panel/categories/", panel.PanelCategoryListView.as_view(),
+         name="panel-category-list"),
+    path("panel/categories/<int:pk>/", panel.PanelCategoryDetailView.as_view(),
+         name="panel-category-detail"),
 ]
