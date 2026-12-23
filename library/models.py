@@ -1,19 +1,24 @@
+
 from django.core.validators import RegexValidator
 from django.db import models
 
+from .book_fields import CALENDARS, cover_storage, to_gregorian_year
 from .search import normalize_text
+
 
 hex_color_validator = RegexValidator(
     regex=r"^#[0-9A-Fa-f]{6}$",
     message="Color must be a HEX code like #B6C79E.",
 )
+
 DEFAULT_CATEGORY_COLOR = "#B6C79E"
 
 
 class Category(models.Model):
     name = models.CharField(max_length=120, unique=True)
     color = models.CharField(
-        max_length=7, default=DEFAULT_CATEGORY_COLOR,
+        max_length=7,
+        default=DEFAULT_CATEGORY_COLOR,
         validators=[hex_color_validator],
         help_text="HEX color for the app, e.g. #B6C79E",
     )
@@ -27,6 +32,7 @@ class Category(models.Model):
 
 
 class Resource(models.Model):
+
     class Status(models.TextChoices):
         DRAFT = "draft", "پیش‌نویس"
         PUBLISHED = "published", "منتشرشده"
@@ -39,8 +45,6 @@ class Resource(models.Model):
         RESTRICTED = "restricted", "محدود"
 
     class Visibility(models.TextChoices):
-        # WHO may see the book at all (separate from access_type = who may
-        # read/download the file, and from status = published or not).
         PUBLIC = "public", "عمومی"
         RESEARCHER = "researcher", "فقط پژوهشگران"
 
@@ -48,36 +52,115 @@ class Resource(models.Model):
         PDF = "pdf", "PDF"
         EPUB = "epub", "EPUB"
 
-    title = models.CharField(max_length=300)
-    authors = models.CharField(max_length=300, blank=True)
-    category = models.ForeignKey(
-        Category, null=True, blank=True,
-        on_delete=models.SET_NULL, related_name="resources",
-    )
-    language = models.CharField(max_length=10, blank=True)
-    status = models.CharField(
-        max_length=12, choices=Status.choices, default=Status.DRAFT)
-    
-    # added field (access_type)
-    access_type = models.CharField(
-        max_length=20, choices=AccessType.choices, default=AccessType.PUBLIC)
-        
-    visibility = models.CharField(
-        max_length=12, choices=Visibility.choices, default=Visibility.PUBLIC)
-    description = models.TextField(blank=True)
-    keywords = models.CharField(
-        max_length=500, blank=True,
-        help_text="Comma separated, e.g. تاریخ, ایران, قاجار")
-    file_type = models.CharField(
-        max_length=10, choices=FileType.choices, blank=True)
+    class Calendar(models.TextChoices):
+        GREGORIAN = CALENDARS[0], "میلادی"
+        JALALI = CALENDARS[1], "شمسی"
 
-    # Normalised copies used only by search; filled in by save(). Never edit.
-    title_norm = models.TextField(blank=True, default="", editable=False)
-    authors_norm = models.TextField(blank=True, default="", editable=False)
-    keywords_norm = models.TextField(blank=True, default="", editable=False)
-    description_norm = models.TextField(blank=True, default="", editable=False)
+    title = models.CharField(max_length=300)
+    summary = models.TextField(max_length=1000, blank=True)
+    isbn = models.CharField(max_length=13, blank=True)
+    edition = models.CharField(max_length=100, blank=True)
+
+    publication_year = models.PositiveSmallIntegerField(
+        null=True,
+        blank=True,
+    )
+
+    publication_calendar = models.CharField(
+        max_length=10,
+        choices=Calendar.choices,
+        blank=True,
+    )
+
+    publication_year_gregorian = models.PositiveSmallIntegerField(
+        null=True,
+        blank=True,
+        editable=False,
+        db_index=True,
+    )
+
+    cover = models.ImageField(
+        upload_to="covers/",
+        storage=cover_storage,
+        blank=True,
+    )
+
+    authors = models.CharField(max_length=300, blank=True)
+
+    category = models.ForeignKey(
+        Category,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="resources",
+    )
+
+    language = models.CharField(max_length=10, blank=True)
+
+    status = models.CharField(
+        max_length=12,
+        choices=Status.choices,
+        default=Status.DRAFT,
+    )
+
+    access_type = models.CharField(
+        max_length=20,
+        choices=AccessType.choices,
+        blank=True,
+        default="",
+    )
+
+    visibility = models.CharField(
+        max_length=12,
+        choices=Visibility.choices,
+        default=Visibility.PUBLIC,
+    )
+
+    description = models.TextField(blank=True)
+
+    keywords = models.CharField(
+        max_length=500,
+        blank=True,
+        help_text=(
+            "Comma separated, e.g. "
+            "\u062a\u0627\u0631\u06cc\u062e, "
+            "\u0627\u06cc\u0631\u0627\u0646, "
+            "\u0642\u0627\u062c\u0627\u0631"
+        ),
+    )
+
+    file_type = models.CharField(
+        max_length=10,
+        choices=FileType.choices,
+        blank=True,
+    )
+
+    title_norm = models.TextField(
+        blank=True,
+        default="",
+        editable=False,
+    )
+
+    authors_norm = models.TextField(
+        blank=True,
+        default="",
+        editable=False,
+    )
+
+    keywords_norm = models.TextField(
+        blank=True,
+        default="",
+        editable=False,
+    )
+
+    description_norm = models.TextField(
+        blank=True,
+        default="",
+        editable=False,
+    )
 
     is_featured = models.BooleanField(default=False)
+
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -86,8 +169,6 @@ class Resource(models.Model):
     def __str__(self):
         return self.title
 
-    # normalised column -> the text field it is built from. When a field
-    # changes meaning (e.g. authors becomes a relation), change it HERE.
     SEARCH_FIELDS = {
         "title_norm": "title",
         "authors_norm": "authors",
@@ -97,14 +178,34 @@ class Resource(models.Model):
 
     def refresh_search_fields(self):
         for norm, source in self.SEARCH_FIELDS.items():
-            setattr(self, norm, normalize_text(getattr(self, source) or ""))
+            setattr(
+                self,
+                norm,
+                normalize_text(getattr(self, source) or ""),
+            )
 
     def save(self, *args, **kwargs):
         self.refresh_search_fields()
-        update_fields = kwargs.get("update_fields")
-        if update_fields is not None and \
-                set(update_fields) & set(self.SEARCH_FIELDS.values()):
-            # a partial save that touches a source text must save the copy too
-            kwargs["update_fields"] = set(update_fields) | set(self.SEARCH_FIELDS)
-        super().save(*args, **kwargs)
 
+        self.publication_year_gregorian = to_gregorian_year(
+            self.publication_year,
+            self.publication_calendar,
+        )
+
+        update_fields = kwargs.get("update_fields")
+
+        if update_fields is not None:
+            update_fields = set(update_fields)
+
+            if update_fields & {
+                "publication_year",
+                "publication_calendar",
+            }:
+                update_fields.add("publication_year_gregorian")
+
+            if update_fields & set(self.SEARCH_FIELDS.values()):
+                update_fields.update(self.SEARCH_FIELDS)
+
+            kwargs["update_fields"] = update_fields
+
+        super().save(*args, **kwargs)
