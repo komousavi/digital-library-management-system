@@ -22,7 +22,7 @@ class ResourceCardSerializer(serializers.ModelSerializer):
         model = Resource
         fields = ("id", "title", "authors", "category", "language",
                   "access_type", "file_type", "publication_year",
-                  "publication_calendar", "cover_url")
+                  "publication_calendar", "cover_url", "summary")
 
     def get_cover_url(self, obj):
         # a path: the app puts the server address in front of it
