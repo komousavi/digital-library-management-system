@@ -3,9 +3,23 @@ from django.urls import reverse
 from rest_framework import serializers
 
 from .book_fields import clean_isbn, year_range
-from .models import Category, Resource
+from .models import Category, Resource, ResourceFile
 from .panel_services import (category_name_taken, cleared_published_fields,
                              file_status, publication_problems)
+
+
+class ResourceFileSerializer(serializers.ModelSerializer):
+    """One file version. The storage path and the text are never returned."""
+    has_text = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ResourceFile
+        fields = ("version", "file_type", "size", "original_name", "status",
+                  "error_message", "has_text", "uploaded_by", "uploaded_at",
+                  "processed_at")
+
+    def get_has_text(self, book_file):
+        return bool(book_file.extracted_text)
 
 
 class PanelResourceListSerializer(serializers.ModelSerializer):
@@ -91,6 +105,11 @@ class PanelResourceSerializer(serializers.ModelSerializer):
                 "status": "The status cannot be set here. "
                           "Use the publish and archive actions."})
         self._validate_year(attrs)
+        if (self.instance is not None and "file_type" in attrs
+                and attrs["file_type"] != self.instance.file_type
+                and self.instance.files.exists()):
+            raise serializers.ValidationError({
+                "file_type": "The file type comes from the uploaded file."})
         if self.instance is not None:
             problems = cleared_published_fields(self.instance, attrs)
             if problems:

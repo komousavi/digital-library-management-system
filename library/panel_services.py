@@ -1,10 +1,10 @@
 """Business rules of the librarian panel (no HTTP code lives here)."""
 
 from django.db import transaction
-from django.db.models import Count, Q
+from django.db.models import Count, OuterRef, Prefetch, Q, Subquery
 from rest_framework.exceptions import ValidationError
 
-from .models import Category, Resource
+from .models import Category, Resource, ResourceFile
 from .search import persian_sort_key
 
 
@@ -15,13 +15,12 @@ SEARCH_FIELDS = ("title", "authors", "keywords")
 ORDERINGS = ("newest", "oldest", "title", "-title")
 
 
-# File-processing status shown in the panel.
-# Real file upload and processing states will be implemented
-# in the file-management tasks.
+# File-processing status shown in the panel. "registered" means that a
+# file format was entered but no file has been uploaded yet.
 FILE_NONE = "no_file"
 FILE_REGISTERED = "registered"
 
-FILE_STATUSES = (FILE_NONE, FILE_REGISTERED)
+FILE_STATUSES = (FILE_NONE, FILE_REGISTERED, *ResourceFile.Status.values)
 
 
 # All fields required before publishing a resource.
@@ -43,16 +42,20 @@ def manageable_resources(user):
     Every librarian and admin can manage all resources,
     regardless of their status, visibility or access type.
     """
-    return Resource.objects.select_related("category").all()
+    versions = ResourceFile.objects.defer("extracted_text")
+    return Resource.objects.select_related("category").prefetch_related(
+        Prefetch("files", queryset=versions))
 
 
 def file_status(resource):
     """
-    Returns the current file status.
-
-    At this stage, only file_type is available.
-    Actual uploaded-file processing will be implemented later.
+    Processing status of the newest uploaded version.
     """
+    versions = resource.files.all()
+
+    if versions:
+        return versions[0].status
+
     return FILE_REGISTERED if resource.file_type else FILE_NONE
 
 
@@ -92,13 +95,25 @@ def publication_problems(resource):
     Returns the fields that are missing before publication.
     """
 
-    return {
+    problems = {
         field: (
             f"A {field.replace('_', ' ')} is required to publish."
         )
         for field in PUBLISHED_REQUIRED
         if not getattr(resource, field)
     }
+
+    ready = any(
+        version.status == ResourceFile.Status.SUCCEEDED
+        for version in resource.files.all()
+    )
+
+    if resource.file_type and not ready:
+        problems["file"] = (
+            "A successfully processed file is required to publish."
+        )
+
+    return problems
 
 
 @transaction.atomic
@@ -347,13 +362,21 @@ def _file_status_filter(queryset, params, errors):
 
         return queryset
 
-    match = Q()
+    newest = ResourceFile.objects.filter(
+        resource=OuterRef("pk")
+    ).order_by("-version")
+
+    queryset = queryset.annotate(
+        latest_status=Subquery(newest.values("status")[:1])
+    )
+
+    match = Q(latest_status__in=values)
 
     if FILE_NONE in values:
-        match |= Q(file_type="")
+        match |= Q(latest_status__isnull=True, file_type="")
 
     if FILE_REGISTERED in values:
-        match |= ~Q(file_type="")
+        match |= Q(latest_status__isnull=True) & ~Q(file_type="")
 
     return queryset.filter(match)
 

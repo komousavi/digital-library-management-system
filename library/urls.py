@@ -2,6 +2,9 @@ from django.urls import path
 
 from . import panel_views as panel
 from .cover_views import PanelResourceCoverView, ResourceCoverView
+from .file_views import (PanelResourceFileRetryView,
+                         PanelResourceFileVersionsView, PanelResourceFileView,
+                         PanelUploadRulesView)
 from .views import (CategoryListView, HomeView, ResourceDetailView,
                     ResourceListView)
 
@@ -15,6 +18,16 @@ urlpatterns = [
          name="resource-cover"),
 
     # Librarian panel
+    path("panel/upload-rules/", PanelUploadRulesView.as_view(),
+         name="panel-upload-rules"),
+    path("panel/resources/<int:pk>/file/", PanelResourceFileView.as_view(),
+         name="panel-resource-file"),
+    path("panel/resources/<int:pk>/file/retry/",
+         PanelResourceFileRetryView.as_view(),
+         name="panel-resource-file-retry"),
+    path("panel/resources/<int:pk>/file/versions/",
+         PanelResourceFileVersionsView.as_view(),
+         name="panel-resource-file-versions"),
     path("panel/resources/<int:pk>/cover/", PanelResourceCoverView.as_view(),
          name="panel-resource-cover"),
     path("panel/resources/", panel.PanelResourceListView.as_view(),
