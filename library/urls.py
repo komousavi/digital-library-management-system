@@ -1,6 +1,7 @@
 from django.urls import path
 
 from . import panel_views as panel
+from .cover_views import PanelResourceCoverView, ResourceCoverView
 from .views import (CategoryListView, HomeView, ResourceDetailView,
                     ResourceListView)
 
@@ -10,8 +11,12 @@ urlpatterns = [
     path("resources/", ResourceListView.as_view(), name="resource-list"),
     path("resources/<int:pk>/", ResourceDetailView.as_view(),
          name="resource-detail"),
+    path("resources/<int:pk>/cover/", ResourceCoverView.as_view(),
+         name="resource-cover"),
 
     # Librarian panel
+    path("panel/resources/<int:pk>/cover/", PanelResourceCoverView.as_view(),
+         name="panel-resource-cover"),
     path("panel/resources/", panel.PanelResourceListView.as_view(),
          name="panel-resource-list"),
     path("panel/resources/<int:pk>/", panel.PanelResourceDetailView.as_view(),

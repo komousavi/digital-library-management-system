@@ -1,6 +1,8 @@
 """Input and output shapes of the librarian panel APIs."""
+from django.urls import reverse
 from rest_framework import serializers
 
+from .book_fields import clean_isbn, year_range
 from .models import Category, Resource
 from .panel_services import (category_name_taken, cleared_published_fields,
                              file_status, publication_problems)
@@ -30,13 +32,19 @@ class PanelResourceSerializer(serializers.ModelSerializer):
         queryset=Category.objects.all(), allow_null=True, required=False)
     category_name = serializers.SerializerMethodField()
     file_status = serializers.SerializerMethodField()
+    # longer than the column: hyphens are removed before saving
+    isbn = serializers.CharField(
+        max_length=20, required=False, allow_blank=True)
+    cover_url = serializers.SerializerMethodField()
 
     class Meta:
         model = Resource
         fields = ("id", "title", "authors", "category", "category_name",
-                  "language", "description", "keywords", "file_type",
-                  "file_status", "access_type", "visibility", "is_featured",
-                  "status", "created_at")
+                  "summary", "isbn", "edition", "publication_year",
+                  "publication_calendar", "cover_url", "language",
+                  "description", "keywords", "file_type", "file_status",
+                  "access_type", "visibility", "is_featured", "status",
+                  "created_at")
         read_only_fields = ("id", "status", "created_at")
 
     def get_category_name(self, resource):
@@ -44,6 +52,35 @@ class PanelResourceSerializer(serializers.ModelSerializer):
 
     def get_file_status(self, resource):
         return file_status(resource)
+
+    def get_cover_url(self, resource):
+        if not resource.cover:
+            return None
+        return reverse("panel-resource-cover", args=[resource.pk])
+
+    def validate_isbn(self, value):
+        return clean_isbn(value)
+
+    def _validate_year(self, attrs):
+        """Year and calendar come together and the year must be in range."""
+        if not {"publication_year", "publication_calendar"} & set(attrs):
+            return
+        year, calendar = (
+            attrs.get(name, getattr(self.instance, name, None))
+            for name in ("publication_year", "publication_calendar"))
+        if year is None and not calendar:
+            return
+        if year is None:
+            raise serializers.ValidationError(
+                {"publication_year": "Enter the year for this calendar."})
+        if not calendar:
+            raise serializers.ValidationError(
+                {"publication_calendar": "Choose gregorian or jalali."})
+        low, high = year_range(calendar)
+        if not low <= year <= high:
+            raise serializers.ValidationError({
+                "publication_year": f"The year must be between {low} "
+                                    f"and {high}."})
 
     def validate_language(self, value):
         return value.strip().lower()
@@ -53,6 +90,7 @@ class PanelResourceSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({
                 "status": "The status cannot be set here. "
                           "Use the publish and archive actions."})
+        self._validate_year(attrs)
         if self.instance is not None:
             problems = cleared_published_fields(self.instance, attrs)
             if problems:
@@ -77,7 +115,8 @@ class PanelPreviewSerializer(serializers.ModelSerializer):
         model = Resource
         fields = ("id", "title", "authors", "category", "language",
                   "description", "keywords", "file_type", "access_type",
-                  "visibility", "is_featured", "publication")
+                  "visibility", "is_featured", "summary", "isbn", "edition",
+                  "publication_year", "publication_calendar", "publication")
 
     def get_publication(self, resource):
         problems = publication_problems(resource)

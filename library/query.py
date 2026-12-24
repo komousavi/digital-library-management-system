@@ -4,8 +4,10 @@ queryset. Used by the resource list; Advanced Search is the same endpoint
 with more parameters. Every problem is collected and returned as ONE
 400 response so the app can show all of them at once.
 """
+from django.db.models import F
 from rest_framework.exceptions import ValidationError
 
+from .book_fields import CALENDARS, to_gregorian_year
 from .models import Resource
 from .search import filter_by_text, persian_sort_key
 
@@ -19,7 +21,7 @@ TEXT_PARAMS = {
     "keywords": "keywords_norm",
     "description": "description_norm",
 }
-ORDERINGS = ("newest", "oldest", "title", "-title")
+ORDERINGS = ("newest", "oldest", "title", "-title", "year", "-year")
 
 
 def _split(value):
@@ -36,6 +38,33 @@ def _choice_filter(queryset, params, errors, name, field, allowed):
         errors[name] = f"Allowed values: {', '.join(allowed)}."
         return queryset
     return queryset.filter(**{f"{field}__in": values})   # several values = OR
+
+
+def _year_filter(queryset, params, errors):
+    """?year_from=1390&year_to=1400&calendar=jalali"""
+    names = [n for n in ("year_from", "year_to") if params.get(n) is not None]
+    if not names:
+        return queryset
+    calendar = params.get("calendar", "").lower()
+    if calendar not in CALENDARS:
+        errors["calendar"] = f"Required with a year: {', '.join(CALENDARS)}."
+        return queryset
+    years = {}
+    for name in names:
+        raw = params[name].strip()
+        if raw.isdecimal() and len(raw) <= 4:
+            years[name] = to_gregorian_year(int(raw), calendar)
+        else:
+            errors[name] = "Must be a year."
+    if len(years) == 2 and years["year_from"] > years["year_to"]:
+        errors["year_to"] = "Must not be before year_from."
+    if "year_from" in years:
+        queryset = queryset.filter(
+            publication_year_gregorian__gte=years["year_from"])
+    if "year_to" in years:
+        queryset = queryset.filter(
+            publication_year_gregorian__lte=years["year_to"])
+    return queryset
 
 
 def build_resource_queryset(base, params):
@@ -73,6 +102,8 @@ def build_resource_queryset(base, params):
     queryset = _choice_filter(queryset, params, errors, "access_type",
                               "access_type", Resource.AccessType.values)
 
+    queryset = _year_filter(queryset, params, errors)
+
     ordering = params.get("ordering", "newest")
     if ordering not in ORDERINGS:
         errors["ordering"] = f"Allowed values: {', '.join(ORDERINGS)}."
@@ -84,6 +115,11 @@ def build_resource_queryset(base, params):
         return queryset.order_by("-created_at", "-id")
     if ordering == "oldest":
         return queryset.order_by("created_at", "id")
+    if ordering in ("year", "-year"):
+        year = F("publication_year_gregorian")
+        year = year.desc(nulls_last=True) if ordering == "-year" \
+            else year.asc(nulls_last=True)
+        return queryset.order_by(year, "-id")
     # Title order is done in Python so Persian letters sort correctly.
     rows = list(queryset)
     rows.sort(key=lambda r: (persian_sort_key(r.title), r.id),

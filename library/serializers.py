@@ -1,5 +1,6 @@
 import re
 
+from django.urls import reverse
 from rest_framework import serializers
 
 from .models import Category, Resource
@@ -15,14 +16,20 @@ class CategorySerializer(serializers.ModelSerializer):
 class ResourceCardSerializer(serializers.ModelSerializer):
     """What a book card on a list needs - nothing private."""
     category = serializers.StringRelatedField()
+    cover_url = serializers.SerializerMethodField()
 
     class Meta:
         model = Resource
         fields = ("id", "title", "authors", "category", "language",
-                  "access_type", "file_type")
+                  "access_type", "file_type", "publication_year",
+                  "publication_calendar", "cover_url", "summary")
+
+    def get_cover_url(self, obj):
+        # a path: the app puts the server address in front of it
+        return reverse("resource-cover", args=[obj.pk]) if obj.cover else None
 
 
-class ResourceDetailSerializer(serializers.ModelSerializer):
+class ResourceDetailSerializer(ResourceCardSerializer):
     category = serializers.StringRelatedField()
     keywords = serializers.SerializerMethodField()
     can_read = serializers.SerializerMethodField()
@@ -34,6 +41,8 @@ class ResourceDetailSerializer(serializers.ModelSerializer):
         model = Resource
         fields = ("id", "title", "authors", "category", "category_id",
                   "language", "description", "keywords", "file_type",
+                  "summary", "isbn", "edition", "publication_year",
+                  "publication_calendar", "cover_url",
                   "access_type", "visibility", "created_at",
                   "can_read", "can_read_reason",
                   "can_download", "can_download_reason")
