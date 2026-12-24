@@ -165,3 +165,7 @@ SIMPLE_JWT = {
     'AUTH_HEADER_TYPES': ('Bearer',),
 }
 
+
+
+# Largest book file that can be uploaded (see /api/panel/upload-rules/).
+MAX_BOOK_FILE_BYTES = 50 * 1024 * 1024

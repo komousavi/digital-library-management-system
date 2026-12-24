@@ -1,8 +1,10 @@
 
+from django.conf import settings
 from django.core.validators import RegexValidator
 from django.db import models
 
 from .book_fields import CALENDARS, cover_storage, to_gregorian_year
+from .file_rules import book_path, book_storage
 from .search import normalize_text
 
 
@@ -209,3 +211,39 @@ class Resource(models.Model):
             kwargs["update_fields"] = update_fields
 
         super().save(*args, **kwargs)
+
+
+class ResourceFile(models.Model):
+    """One version of the file of a resource."""
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "در انتظار پردازش"
+        PROCESSING = "processing", "در حال پردازش"
+        SUCCEEDED = "succeeded", "موفق"
+        FAILED = "failed", "ناموفق"
+
+    resource = models.ForeignKey(
+        Resource, on_delete=models.CASCADE, related_name="files")
+    version = models.PositiveIntegerField()
+    file = models.FileField(upload_to=book_path, storage=book_storage)
+    file_type = models.CharField(max_length=10, choices=Resource.FileType.choices)
+    size = models.PositiveBigIntegerField()
+    checksum = models.CharField(max_length=64, unique=True)
+    original_name = models.CharField(max_length=255)
+    status = models.CharField(
+        max_length=12, choices=Status.choices, default=Status.PENDING)
+    error_message = models.CharField(max_length=255, blank=True)
+    extracted_text = models.TextField(blank=True)
+    uploaded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL,
+        related_name="+")
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+    processed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-version"]
+        constraints = [models.UniqueConstraint(
+            fields=["resource", "version"], name="unique_file_version")]
+
+    def __str__(self):
+        return f"{self.resource} v{self.version}"
