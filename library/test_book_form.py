@@ -75,7 +75,10 @@ class BookFormTests(APITestCase):
         res = self.client.put(url, {"cover": png()}, format="multipart")
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.json()["cover_url"], url)
-        self.assertEqual(self.client.get(url).status_code, 200)
+        image = self.client.get(url)
+        self.assertEqual(image.status_code, 200)
+        # Reading to the end closes the file (Windows cannot delete open files).
+        b"".join(image.streaming_content)
         self.client.force_authenticate(None)
         public = f"/api/resources/{book.pk}/cover/"
         self.assertEqual(self.client.get(public).status_code, 404)
