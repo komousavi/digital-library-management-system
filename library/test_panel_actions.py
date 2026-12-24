@@ -7,7 +7,7 @@ from django.contrib.auth import get_user_model
 
 from rest_framework.test import APITestCase
 
-from library.models import Category, Resource
+from library.models import Category, Resource, ResourceFile
 
 from library.testing import make, titles
 
@@ -66,7 +66,7 @@ class PanelTestCase(APITestCase):
         Creates a draft with all required publication information.
         """
 
-        return make(
+        resource = make(
             title,
             status=Resource.Status.DRAFT,
             category=self.history,
@@ -74,6 +74,18 @@ class PanelTestCase(APITestCase):
             file_type="pdf",
             **extra,
         )
+        # Publishing also needs a successfully processed file.
+        ResourceFile.objects.create(
+            resource=resource,
+            version=1,
+            file="books/test.pdf",
+            file_type="pdf",
+            size=1,
+            checksum=f"test-{resource.pk}",
+            original_name="test.pdf",
+            status=ResourceFile.Status.SUCCEEDED,
+        )
+        return resource
 
 
 # ------------------------------------------------------------------
