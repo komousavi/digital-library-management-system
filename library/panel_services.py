@@ -4,6 +4,7 @@ from django.db import transaction
 from django.db.models import Count, OuterRef, Prefetch, Q, Subquery
 from rest_framework.exceptions import ValidationError
 
+from .category_services import resource_ids_in
 from .models import Category, Resource, ResourceFile
 from .search import persian_sort_key
 
@@ -43,8 +44,8 @@ def manageable_resources(user):
     regardless of their status, visibility or access type.
     """
     versions = ResourceFile.objects.defer("extracted_text")
-    return Resource.objects.select_related("category").prefetch_related(
-        Prefetch("files", queryset=versions))
+    return Resource.objects.prefetch_related(
+        "categories", Prefetch("files", queryset=versions))
 
 
 def file_status(resource):
@@ -165,22 +166,20 @@ def archive_resource(resource):
     return resource
 
 
-def attach_category(resource, category):
+def attach_category(resource, categories):
     """
-    Assigns a category to a resource.
+    Replaces the categories of a resource (an empty list removes them).
     """
 
     problems = cleared_published_fields(
         resource,
-        {"category": category},
+        {"category": categories[0] if categories else None},
     )
 
     if problems:
         raise ValidationError(problems)
 
-    resource.category = category
-
-    resource.save(update_fields=["category"])
+    resource.categories.set(categories)
 
     return resource
 
@@ -210,31 +209,21 @@ def _spellings(word):
     return {word, persian, arabic}
 
 
-def categories_with_counts():
+def categories_with_counts(user):
     """
-    Returns categories with their resource counts.
+    Categories with their resource counts. An admin sees all of them;
+    a librarian sees approved ones and his or her own requests.
     """
 
-    return Category.objects.annotate(
+    queryset = Category.objects.annotate(
         resource_count=Count("resources")
-    )
+    ).order_by("name")
 
+    if user.is_admin():
+        return queryset
 
-def category_name_taken(name, exclude_pk=None):
-    """
-    Checks whether another category has the same name.
-    """
-
-    match = Q()
-
-    for spelling in _spellings(name):
-        match |= Q(name__iexact=spelling)
-
-    return (
-        Category.objects
-        .filter(match)
-        .exclude(pk=exclude_pk)
-        .exists()
+    return queryset.filter(
+        Q(status=Category.Status.APPROVED) | Q(requested_by=user)
     )
 
 
@@ -455,10 +444,7 @@ def build_panel_queryset(base, params):
 
         else:
             queryset = queryset.filter(
-                category_id__in=[
-                    int(item)
-                    for item in ids
-                ]
+                pk__in=resource_ids_in([int(item) for item in ids])
             )
 
     language = params.get("language")

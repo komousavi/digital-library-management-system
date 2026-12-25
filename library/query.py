@@ -7,6 +7,7 @@ with more parameters. Every problem is collected and returned as ONE
 from django.db.models import F
 from rest_framework.exceptions import ValidationError
 
+from .category_services import resource_ids_in
 from .book_fields import CALENDARS, to_gregorian_year
 from .models import Resource
 from .search import filter_by_text, persian_sort_key
@@ -87,7 +88,8 @@ def build_resource_queryset(base, params):
             errors["category"] = ("Category must be a number "
                                   "(or a comma separated list of numbers).")
         else:
-            queryset = queryset.filter(category_id__in=[int(i) for i in ids])
+            queryset = queryset.filter(
+                pk__in=resource_ids_in([int(i) for i in ids]))
 
     language = params.get("language")
     if language is not None:

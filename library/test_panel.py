@@ -485,7 +485,8 @@ class PanelListStatusTests(APITestCase):
     def test_row_has_every_documented_field(self):
         make("p", file_type="pdf")
         self.assertEqual(set(self._rows()[0]), {
-            "id", "title", "authors", "category", "language", "status",
+            "id", "title", "authors", "category", "categories",
+            "language", "status",
             "file_status", "access_type", "visibility", "file_type",
             "is_featured", "created_at"})
 

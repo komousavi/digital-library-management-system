@@ -3,8 +3,9 @@ from django.urls import reverse
 from rest_framework import serializers
 
 from .book_fields import clean_isbn, year_range
+from .category_services import approved_categories, category_name_taken
 from .models import Category, Resource, ResourceFile
-from .panel_services import (category_name_taken, cleared_published_fields,
+from .panel_services import (cleared_published_fields,
                              file_status, publication_problems)
 
 
@@ -26,12 +27,13 @@ class PanelResourceListSerializer(serializers.ModelSerializer):
     """One row of the panel list. Unlike the reader card it shows the
     publication status (`status`) and the file status (`file_status`)."""
     category = serializers.StringRelatedField()
+    categories = serializers.StringRelatedField(many=True)
     file_status = serializers.SerializerMethodField()
 
     class Meta:
         model = Resource
-        fields = ("id", "title", "authors", "category", "language",
-                  "status", "file_status", "access_type", "visibility",
+        fields = ("id", "title", "authors", "category", "categories",
+                  "language", "status", "file_status", "access_type", "visibility",
                   "file_type", "is_featured", "created_at")
 
     def get_file_status(self, resource):
@@ -42,8 +44,11 @@ class PanelResourceSerializer(serializers.ModelSerializer):
     """A whole resource: what the librarian sends to create or edit it and
     what the panel gets back. `status` only changes through the publish and
     archive actions, never here."""
+    # "categories" takes a list; "category" is the short form for one.
     category = serializers.PrimaryKeyRelatedField(
-        queryset=Category.objects.all(), allow_null=True, required=False)
+        queryset=approved_categories(), allow_null=True, required=False)
+    categories = serializers.PrimaryKeyRelatedField(
+        queryset=approved_categories(), many=True, required=False)
     category_name = serializers.SerializerMethodField()
     file_status = serializers.SerializerMethodField()
     # longer than the column: hyphens are removed before saving
@@ -54,6 +59,7 @@ class PanelResourceSerializer(serializers.ModelSerializer):
     class Meta:
         model = Resource
         fields = ("id", "title", "authors", "category", "category_name",
+                  "categories",
                   "summary", "isbn", "edition", "publication_year",
                   "publication_calendar", "cover_url", "language",
                   "description", "keywords", "file_type", "file_status",
@@ -105,35 +111,56 @@ class PanelResourceSerializer(serializers.ModelSerializer):
                 "status": "The status cannot be set here. "
                           "Use the publish and archive actions."})
         self._validate_year(attrs)
+        if "category" in attrs:
+            if "categories" in attrs:
+                raise serializers.ValidationError({
+                    "categories": "Send category or categories, not both."})
+            category = attrs.pop("category")
+            attrs["categories"] = [category] if category else []
         if (self.instance is not None and "file_type" in attrs
                 and attrs["file_type"] != self.instance.file_type
                 and self.instance.files.exists()):
             raise serializers.ValidationError({
                 "file_type": "The file type comes from the uploaded file."})
         if self.instance is not None:
-            problems = cleared_published_fields(self.instance, attrs)
+            changes = dict(attrs)
+            if "categories" in changes:
+                changes["category"] = next(iter(changes["categories"]), None)
+            problems = cleared_published_fields(self.instance, changes)
             if problems:
                 raise serializers.ValidationError(problems)
         return attrs
 
 
 class PanelCategoryAssignSerializer(serializers.Serializer):
-    """Body of PUT /api/panel/resources/<id>/category/. `category` is
-    required but may be null to remove the category."""
+    """Body of PUT /api/panel/resources/<id>/category/:
+    {"categories": [1, 2]} or {"category": 1}. null or [] removes them."""
     category = serializers.PrimaryKeyRelatedField(
-        queryset=Category.objects.all(), allow_null=True)
+        queryset=approved_categories(), allow_null=True, required=False)
+    categories = serializers.PrimaryKeyRelatedField(
+        queryset=approved_categories(), many=True, required=False)
+
+    def validate(self, attrs):
+        if len(attrs) != 1:
+            raise serializers.ValidationError({
+                "category": "Send either category or categories."})
+        if "category" in attrs:
+            category = attrs.pop("category")
+            attrs["categories"] = [category] if category else []
+        return attrs
 
 
 class PanelPreviewSerializer(serializers.ModelSerializer):
     """LB-09: how the resource will look to readers, plus what is still
     missing before it can be published."""
     category = serializers.StringRelatedField()
+    categories = serializers.StringRelatedField(many=True)
     publication = serializers.SerializerMethodField()
 
     class Meta:
         model = Resource
-        fields = ("id", "title", "authors", "category", "language",
-                  "description", "keywords", "file_type", "access_type",
+        fields = ("id", "title", "authors", "category", "categories",
+                  "language", "description", "keywords", "file_type", "access_type",
                   "visibility", "is_featured", "summary", "isbn", "edition",
                   "publication_year", "publication_calendar", "publication")
 
@@ -154,7 +181,9 @@ class PanelCategorySerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Category
-        fields = ("id", "name", "color", "resource_count")
+        fields = ("id", "name", "color", "resource_count", "status",
+                  "rejection_reason")
+        read_only_fields = ("status", "rejection_reason")
 
     def get_resource_count(self, category):
         # The list view annotates the count; create and update do not.
@@ -164,10 +193,16 @@ class PanelCategorySerializer(serializers.ModelSerializer):
     def validate_name(self, value):
         value = value.strip()
         pk = self.instance.pk if self.instance else None
-        if category_name_taken(value, exclude_pk=pk):
+        if category_name_taken(value, exclude_pk=pk,
+                               ignore_rejected=pk is None):
             raise serializers.ValidationError(
                 "A category with this name already exists.")
         return value
 
     def validate_color(self, value):
         return value.upper()
+
+
+class CategoryRejectSerializer(serializers.Serializer):
+    reason = serializers.CharField(
+        max_length=300, required=False, allow_blank=True, default="")

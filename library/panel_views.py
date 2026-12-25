@@ -4,17 +4,15 @@ from rest_framework.exceptions import NotFound
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from accounts.permissions import IsAdminUserRole, IsLibrarianUserRole
+from accounts.permissions import IsLibrarianUserRole
 
 from .models import Resource
 from .panel_serializers import (PanelCategoryAssignSerializer,
-                                PanelCategorySerializer,
                                 PanelPreviewSerializer,
                                 PanelResourceListSerializer,
                                 PanelResourceSerializer)
 from .panel_services import (archive_resource, attach_category,
-                             build_panel_queryset, categories_with_counts,
-                             delete_category, manageable_resources,
+                             build_panel_queryset, manageable_resources,
                              publish_resource)
 from .views import ResourcePagination
 
@@ -78,14 +76,14 @@ class PanelResourceActionView(PanelAPIMixin, APIView):
 
 
 class PanelResourceCategoryView(PanelResourceActionView):
-    """PUT /api/panel/resources/<id>/category/ - LB-08: attach a category.
-    Body {"category": 3}; {"category": null} removes it."""
+    """PUT /api/panel/resources/<id>/category/ - set the categories.
+    Body {"categories": [3, 4]} or {"category": 3}."""
 
     def put(self, request, pk):
         resource = self.get_resource(request, pk)
         body = PanelCategoryAssignSerializer(data=request.data)
         body.is_valid(raise_exception=True)
-        attach_category(resource, body.validated_data["category"])
+        attach_category(resource, body.validated_data["categories"])
         return Response(PanelResourceSerializer(resource).data)
 
 
@@ -114,39 +112,3 @@ class PanelResourceArchiveView(PanelResourceActionView):
     def post(self, request, pk):
         resource = archive_resource(self.get_resource(request, pk))
         return Response(PanelResourceSerializer(resource).data)
-
-
-class PanelCategoryListView(PanelAPIMixin, generics.ListCreateAPIView):
-    """
-    GET  /api/panel/categories/ - every category with its resource count
-         (a short list, so no paging). Unlike /api/categories/ it also
-         shows empty categories.
-    POST /api/panel/categories/ - create a category {"name", "color"}.
-    """
-    serializer_class = PanelCategorySerializer
-    pagination_class = None
-
-    def get_queryset(self):
-        return categories_with_counts()
-
-
-class PanelCategoryDetailView(PanelAPIMixin,
-                              generics.RetrieveUpdateDestroyAPIView):
-    """
-    GET / PATCH / PUT /api/panel/categories/<id>/ - read or edit a category.
-    DELETE removes an EMPTY category and is allowed for admins only,
-    because a permanent delete is an admin operation.
-    """
-    serializer_class = PanelCategorySerializer
-
-    def get_queryset(self):
-        return categories_with_counts()
-
-    def get_permissions(self):
-        permissions = super().get_permissions()
-        if self.request.method == "DELETE":
-            permissions.append(IsAdminUserRole())
-        return permissions
-
-    def perform_destroy(self, instance):
-        delete_category(instance)
