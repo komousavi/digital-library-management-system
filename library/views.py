@@ -50,7 +50,7 @@ class ResourceListView(generics.ListAPIView):
     """
     GET /api/resources/  - visible resources, 20 per page. Optional:
       ?search=word          basic search in the title
-      ?title= ?author= ?keywords= ?description=    advanced text search
+      ?title= ?author= ?publisher= ?keywords= ?description=    advanced text search
       ?category=1,2  ?language=fa,en  ?file_type=pdf  ?access_type=public
       ?ordering=newest|oldest|title|-title
       ?page=2  ?page_size=10

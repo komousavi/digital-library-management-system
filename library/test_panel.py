@@ -8,7 +8,7 @@ from rest_framework.test import APITestCase
 
 from accounts.permissions import IsAdminUserRole, IsLibrarianUserRole
 from library import urls as library_urls
-from library.models import Category, Resource
+from library.models import Author, Category, Resource
 from library.testing import make, titles
 
 User = get_user_model()
@@ -513,7 +513,8 @@ class PanelCreateTests(APITestCase):
     def test_all_fields_are_saved(self):
         history = Category.objects.create(name="History")
         res = self._post(
-            title="Qajar", authors="Someone", category=history.id,
+            title="Qajar",
+            author_ids=[Author.objects.create(name="Someone").pk], category=history.id,
             language="FA ", description="About the Qajar period",
             keywords="history, iran", file_type="pdf",
             access_type="subscription", visibility="researcher",
@@ -611,7 +612,8 @@ class PanelEditTests(APITestCase):
         self.assertEqual(data["file_status"], "registered")
 
     def test_patch_changes_only_the_sent_fields(self):
-        res = self._patch(self.draft, authors="New author")
+        author = Author.objects.create(name="New author")
+        res = self._patch(self.draft, author_ids=[author.pk])
         self.assertEqual(res.status_code, 200)
         self.draft.refresh_from_db()
         self.assertEqual(self.draft.authors, "New author")

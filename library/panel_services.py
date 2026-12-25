@@ -11,7 +11,7 @@ from .search import persian_sort_key
 
 MAX_TEXT_LENGTH = 100
 
-SEARCH_FIELDS = ("title", "authors", "keywords")
+SEARCH_FIELDS = ("title", "authors", "keywords", "publisher__name")
 
 ORDERINGS = ("newest", "oldest", "title", "-title")
 
@@ -44,8 +44,8 @@ def manageable_resources(user):
     regardless of their status, visibility or access type.
     """
     versions = ResourceFile.objects.defer("extracted_text")
-    return Resource.objects.prefetch_related(
-        "categories", Prefetch("files", queryset=versions))
+    return Resource.objects.select_related("publisher").prefetch_related(
+        "categories", "author_list", Prefetch("files", queryset=versions))
 
 
 def file_status(resource):
