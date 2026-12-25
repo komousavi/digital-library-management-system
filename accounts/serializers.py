@@ -52,3 +52,13 @@ class UserProfileSerializer(serializers.ModelSerializer):
         read_only_fields = (
             'id', 'username', 'role', 'is_active', 'date_joined',
         )
+
+    def validate_email(self, value):
+        value = value.strip()
+        others = User.objects.filter(email__iexact=value)
+        if self.instance is not None:
+            others = others.exclude(pk=self.instance.pk)
+        if value and others.exists():
+            raise serializers.ValidationError(
+                "A user with this email already exists.")
+        return value
