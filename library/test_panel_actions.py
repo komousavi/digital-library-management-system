@@ -522,6 +522,15 @@ class ErrorAnswerTests(PanelTestCase):
 
 class CategoryManagementTests(PanelTestCase):
 
+    def setUp(self):
+
+        super().setUp()
+
+        # Creating and editing categories is an admin operation.
+        self.client.force_authenticate(
+            make_account("boss", Role.ADMIN)
+        )
+
     def post(self, **body):
 
         return self.client.post(
@@ -698,10 +707,6 @@ class CategoryManagementTests(PanelTestCase):
 
     def test_admin_deletes_an_empty_category(self):
 
-        self.client.force_authenticate(
-            make_account("boss", Role.ADMIN)
-        )
-
         res = self.client.delete(
             f"{CATEGORIES}{self.history.pk}/"
         )
@@ -720,10 +725,6 @@ class CategoryManagementTests(PanelTestCase):
         book = make(
             "Book",
             category=self.history,
-        )
-
-        self.client.force_authenticate(
-            make_account("boss", Role.ADMIN)
         )
 
         res = self.client.delete(
@@ -747,12 +748,21 @@ class CategoryManagementTests(PanelTestCase):
             self.history,
         )
 
-    def test_librarian_cannot_delete_but_can_edit(self):
+    def test_librarian_cannot_delete_or_edit(self):
+
+        self.client.force_authenticate(
+            make_account("lib3", Role.LIBRARIAN)
+        )
 
         url = f"{CATEGORIES}{self.history.pk}/"
 
         self.assertEqual(
             self.client.delete(url).status_code,
+            403,
+        )
+
+        self.assertEqual(
+            self.client.patch(url, {"name": "X"}).status_code,
             403,
         )
 

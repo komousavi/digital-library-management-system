@@ -45,11 +45,12 @@ class Command(BaseCommand):
                     name=n, defaults={"color": c})[0] for n, c in COLORS.items()}
         for (title, authors, cat, featured, status, access, vis, ftype,
              keywords, description) in BOOKS:
-            Resource.objects.update_or_create(title=title, defaults=dict(
-                authors=authors, category=cats[cat], is_featured=featured,
+            resource, _ = Resource.objects.update_or_create(title=title, defaults=dict(
+                authors=authors, is_featured=featured,
                 language="fa", status=status, access_type=access,
                 visibility=vis, file_type=ftype, keywords=keywords,
                 description=description))
+            resource.categories.set([cats[cat]])
 
         basic, _ = SubscriptionPlan.objects.update_or_create(
             name="پایه", defaults=dict(

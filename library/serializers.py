@@ -16,12 +16,13 @@ class CategorySerializer(serializers.ModelSerializer):
 class ResourceCardSerializer(serializers.ModelSerializer):
     """What a book card on a list needs - nothing private."""
     category = serializers.StringRelatedField()
+    categories = CategorySerializer(many=True, read_only=True)
     cover_url = serializers.SerializerMethodField()
 
     class Meta:
         model = Resource
-        fields = ("id", "title", "authors", "category", "language",
-                  "access_type", "file_type", "publication_year",
+        fields = ("id", "title", "authors", "category", "categories",
+                  "language", "access_type", "file_type", "publication_year",
                   "publication_calendar", "cover_url", "summary")
 
     def get_cover_url(self, obj):
@@ -40,6 +41,7 @@ class ResourceDetailSerializer(ResourceCardSerializer):
     class Meta:
         model = Resource
         fields = ("id", "title", "authors", "category", "category_id",
+                  "categories",
                   "language", "description", "keywords", "file_type",
                   "summary", "isbn", "edition", "publication_year",
                   "publication_calendar", "cover_url",

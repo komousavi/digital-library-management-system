@@ -13,7 +13,11 @@ User = get_user_model()
 def make(title, **kw):
     kw.setdefault("status", Resource.Status.PUBLISHED)
     kw.setdefault("access_type", Resource.AccessType.PUBLIC)
-    return Resource.objects.create(title=title, **kw)
+    category = kw.pop("category", None)
+    resource = Resource.objects.create(title=title, **kw)
+    if category:
+        resource.categories.add(category)
+    return resource
 
 
 def titles(items):

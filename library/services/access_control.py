@@ -35,15 +35,15 @@ def visible_resources(user):
     for users with valid researcher access. access_type does NOT hide
     anything: everyone sees every public book, even if reading it needs a
     subscription."""
-    return _visible_base(user).select_related("category")
+    return _visible_base(user).prefetch_related("categories")
 
 
 def visible_categories(user):
-    """All categories, except those that contain books but none of them is
-    visible to this user (so a research-only category is not revealed)."""
-    has_any = Resource.objects.filter(category=OuterRef("pk"))
-    has_visible = _visible_base(user).filter(category=OuterRef("pk"))
-    return Category.objects.annotate(
+    """Approved categories, except those that contain books but none of them
+    is visible to this user (so a research-only category is not revealed)."""
+    has_any = Resource.objects.filter(categories=OuterRef("pk"))
+    has_visible = _visible_base(user).filter(categories=OuterRef("pk"))
+    return Category.objects.filter(status=Category.Status.APPROVED).annotate(
         _has_any=Exists(has_any), _has_visible=Exists(has_visible),
     ).filter(Q(_has_any=False) | Q(_has_visible=True))
 

@@ -25,6 +25,22 @@ class Category(models.Model):
         help_text="HEX color for the app, e.g. #B6C79E",
     )
 
+    class Status(models.TextChoices):
+        APPROVED = "approved", "تأییدشده"
+        PENDING = "pending", "در انتظار تأیید"
+        REJECTED = "rejected", "ردشده"
+
+    status = models.CharField(
+        max_length=10, choices=Status.choices, default=Status.APPROVED)
+    requested_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True,
+        on_delete=models.SET_NULL, related_name="+")
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True,
+        on_delete=models.SET_NULL, related_name="+")
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    rejection_reason = models.CharField(max_length=300, blank=True)
+
     class Meta:
         ordering = ["name"]
         verbose_name_plural = "categories"
@@ -89,13 +105,8 @@ class Resource(models.Model):
 
     authors = models.CharField(max_length=300, blank=True)
 
-    category = models.ForeignKey(
-        Category,
-        null=True,
-        blank=True,
-        on_delete=models.SET_NULL,
-        related_name="resources",
-    )
+    categories = models.ManyToManyField(
+        Category, blank=True, related_name="resources")
 
     language = models.CharField(max_length=10, blank=True)
 
@@ -167,6 +178,18 @@ class Resource(models.Model):
 
     class Meta:
         ordering = ["-created_at", "-id"]
+
+    @property
+    def category(self):
+        """The first category (kept for clients that show only one)."""
+        if self.pk is None:
+            return None
+        return next(iter(self.categories.all()), None)
+
+    @property
+    def category_id(self):
+        first = self.category
+        return first.pk if first else None
 
     def __str__(self):
         return self.title

@@ -1,6 +1,9 @@
 from django.urls import path
 
 from . import panel_views as panel
+from .category_views import (PanelCategoryApproveView, PanelCategoryDetailView,
+                             PanelCategoryListView, PanelCategoryRejectView,
+                             PanelCategoryRequestView)
 from .cover_views import PanelResourceCoverView, ResourceCoverView
 from .file_views import (PanelResourceFileRetryView,
                          PanelResourceFileVersionsView, PanelResourceFileView,
@@ -46,8 +49,14 @@ urlpatterns = [
     path("panel/resources/<int:pk>/archive/",
          panel.PanelResourceArchiveView.as_view(),
          name="panel-resource-archive"),
-    path("panel/categories/", panel.PanelCategoryListView.as_view(),
+    path("panel/category-requests/", PanelCategoryRequestView.as_view(),
+         name="panel-category-request"),
+    path("panel/categories/<int:pk>/approve/",
+         PanelCategoryApproveView.as_view(), name="panel-category-approve"),
+    path("panel/categories/<int:pk>/reject/",
+         PanelCategoryRejectView.as_view(), name="panel-category-reject"),
+    path("panel/categories/", PanelCategoryListView.as_view(),
          name="panel-category-list"),
-    path("panel/categories/<int:pk>/", panel.PanelCategoryDetailView.as_view(),
+    path("panel/categories/<int:pk>/", PanelCategoryDetailView.as_view(),
          name="panel-category-detail"),
 ]
