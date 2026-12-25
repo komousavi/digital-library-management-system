@@ -363,3 +363,51 @@ def remember_books(sender, instance, **kwargs):
 @receiver(post_delete, sender=Author)
 def author_deleted(sender, instance, **kwargs):
     sync_authors_text(instance._linked)
+
+
+class ChangeRequest(models.Model):
+    """A librarian's request to edit or delete an approved item (CR-02)."""
+
+    class Type(models.TextChoices):
+        EDIT = "edit", "ویرایش"
+        DELETE = "delete", "حذف"
+
+    class Target(models.TextChoices):
+        CATEGORY = "category", "دسته‌بندی"
+        AUTHOR = "author", "نویسنده"
+        PUBLISHER = "publisher", "ناشر"
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "در انتظار تأیید"
+        APPROVED = "approved", "تأییدشده"
+        REJECTED = "rejected", "ردشده"
+
+    type = models.CharField(max_length=6, choices=Type.choices)
+    target = models.CharField(max_length=10, choices=Target.choices)
+    target_id = models.PositiveBigIntegerField()
+    # The name is kept so the history is readable after a change or delete.
+    old_name = models.CharField(max_length=200)
+    old_color = models.CharField(max_length=7, blank=True)
+    new_name = models.CharField(max_length=200, blank=True)
+    new_color = models.CharField(max_length=7, blank=True)
+    status = models.CharField(
+        max_length=10, choices=Status.choices, default=Status.PENDING)
+    requested_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL,
+        related_name="+")
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True,
+        on_delete=models.SET_NULL, related_name="+")
+    rejection_reason = models.CharField(max_length=300, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        constraints = [models.UniqueConstraint(
+            fields=["target", "target_id"],
+            condition=models.Q(status="pending"),
+            name="one_pending_change_per_item")]
+
+    def __str__(self):
+        return f"{self.type} {self.target} {self.old_name}"

@@ -4,6 +4,7 @@ from . import panel_views as panel
 from .category_views import (PanelCategoryApproveView, PanelCategoryDetailView,
                              PanelCategoryListView, PanelCategoryRejectView,
                              PanelCategoryRequestView)
+from .change_views import ChangeRequestListView, ChangeReviewView
 from .contributor_views import contributor_urls
 from .cover_views import PanelResourceCoverView, ResourceCoverView
 from .file_views import (PanelResourceFileRetryView,
@@ -63,3 +64,12 @@ urlpatterns = [
 ]
 urlpatterns += [path(route, view, name=name)
                 for route, view, name in contributor_urls()]
+
+urlpatterns += [
+    path("panel/change-requests/", ChangeRequestListView.as_view(),
+         name="panel-change-list"),
+    path("panel/change-requests/<int:pk>/approve/",
+         ChangeReviewView.as_view(), name="panel-change-approve"),
+    path("panel/change-requests/<int:pk>/reject/",
+         ChangeReviewView.as_view(approve=False), name="panel-change-reject"),
+]

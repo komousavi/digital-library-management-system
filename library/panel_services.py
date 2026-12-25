@@ -5,6 +5,7 @@ from django.db.models import Count, OuterRef, Prefetch, Q, Subquery
 from rest_framework.exceptions import ValidationError
 
 from .category_services import resource_ids_in
+from .change_services import with_pending_change
 from .models import Category, Resource, ResourceFile
 from .search import persian_sort_key
 
@@ -215,8 +216,9 @@ def categories_with_counts(user):
     a librarian sees approved ones and his or her own requests.
     """
 
-    queryset = Category.objects.annotate(
-        resource_count=Count("resources")
+    queryset = with_pending_change(
+        Category.objects.annotate(resource_count=Count("resources")),
+        "category",
     ).order_by("name")
 
     if user.is_admin():
