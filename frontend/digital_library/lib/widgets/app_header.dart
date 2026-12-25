@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../constants/app_colors.dart';
 import '../services/token_storage.dart';
+import '../services/auth_service.dart';
+import 'search_dialog.dart';
 
 class AppHeader extends StatefulWidget {
   final bool isWide;
@@ -12,27 +14,33 @@ class AppHeader extends StatefulWidget {
 }
 
 class _AppHeaderState extends State<AppHeader> {
-  late Future<bool> _authStatusFuture;
+  late Future<Map<String, dynamic>?> _profileFuture;
 
   final LayerLink _profileLayerLink = LayerLink();
   OverlayEntry? _profileMenuEntry;
 
-  @override
-  void initState() {
-    super.initState();
-    _authStatusFuture = TokenStorage.hasTokens();
+  Future<Map<String, dynamic>?> _loadProfile() async {
+    final isLoggedIn = await TokenStorage.hasTokens();
+    if (!isLoggedIn) {
+      return null;
+    }
+    return AuthService().getProfile();
   }
+
+
+  void _showSearchDialog() {
+    SearchDialog.show(context);
+  }
+
 
   void _toggleProfileMenu() {
     if (_profileMenuEntry != null) {
       _hideProfileMenu();
       return;
     }
-
     _profileMenuEntry = OverlayEntry(
       builder: (context) {
         final screenWidth = MediaQuery.of(context).size.width;
-
         return Positioned.fill(
           child: Stack(
             children: [
@@ -90,7 +98,7 @@ class _AppHeaderState extends State<AppHeader> {
                               'خروج از حساب',
                               style: TextStyle(color: Colors.red),
                             ),
-                            onTap: _hideProfileMenu,
+                            onTap: _logout,
                           ),
                         ],
                       ),
@@ -103,13 +111,18 @@ class _AppHeaderState extends State<AppHeader> {
         );
       },
     );
-
     Overlay.of(context).insert(_profileMenuEntry!);
   }
 
   void _hideProfileMenu() {
     _profileMenuEntry?.remove();
     _profileMenuEntry = null;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _profileFuture = _loadProfile();
   }
 
   @override
@@ -120,17 +133,26 @@ class _AppHeaderState extends State<AppHeader> {
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<bool>(
-      future: _authStatusFuture,
+    return FutureBuilder<Map<String, dynamic>?>(
+      future: _profileFuture,
       builder: (context, snapshot) {
-        final isLoggedIn = snapshot.data ?? false;
+        final isLoggedIn =
+            snapshot.connectionState == ConnectionState.done &&
+            snapshot.data != null;
 
-        return _buildHeader(context, widget.isWide, isLoggedIn);
+        final profile = snapshot.data;
+
+        return _buildHeader(context, widget.isWide, isLoggedIn, profile);
       },
     );
   }
 
-  Widget _buildHeader(BuildContext context, bool isWide, bool isLoggedIn) {
+  Widget _buildHeader(
+    BuildContext context,
+    bool isWide,
+    bool isLoggedIn,
+    Map<String, dynamic>? profile,
+  ) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 18),
       decoration: BoxDecoration(
@@ -189,9 +211,11 @@ class _AppHeaderState extends State<AppHeader> {
                   width: 220,
                   height: 42,
                   child: TextField(
+                    readOnly: true,
+                    onTap: _showSearchDialog,
                     textAlign: TextAlign.right,
                     decoration: InputDecoration(
-                      hintText: 'جست‌وجو ',
+                      hintText: 'جست‌وجو',
                       prefixIcon: Icon(Icons.search, color: AppColors.green),
                       filled: true,
                       fillColor: AppColors.cardBackground,
@@ -269,21 +293,24 @@ class _AppHeaderState extends State<AppHeader> {
                                     ),
                                   ),
                                   const SizedBox(width: 8),
-                                  const Column(
+                                  Column(
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
                                       Text(
-                                        'نام کاربری',
-                                        style: TextStyle(
+                                        profile?['username']?.toString() ??
+                                            'کاربر',
+                                        style: const TextStyle(
                                           fontWeight: FontWeight.bold,
                                           fontSize: 14,
                                           color: AppColors.text,
                                         ),
                                       ),
                                       Text(
-                                        'Member',
-                                        style: TextStyle(
+                                        _getRoleLabel(
+                                          profile?['role']?.toString(),
+                                        ),
+                                        style: const TextStyle(
                                           fontSize: 12,
                                           color: AppColors.text,
                                         ),
@@ -378,5 +405,27 @@ class _AppHeaderState extends State<AppHeader> {
               style: const TextStyle(fontSize: 16, color: AppColors.text),
             ),
     );
+  }
+
+  String _getRoleLabel(String? role) {
+    switch (role?.toUpperCase()) {
+      case 'ADMIN':
+        return 'مدیر';
+      case 'LIBRARIAN':
+        return 'کتابدار';
+      case 'MEMBER':
+        return 'عضو';
+      default:
+        return 'کاربر';
+    }
+  }
+
+  Future<void> _logout() async {
+    _hideProfileMenu();
+    await TokenStorage.deleteTokens();
+    if (!mounted) return;
+    setState(() {
+      _profileFuture = Future.value(null);
+    });
   }
 }

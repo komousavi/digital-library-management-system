@@ -5,6 +5,7 @@ class Resource {
   final String? category;
   final String language;
   final String accessType;
+  final String? fileType;
 
   Resource({
     required this.id,
@@ -13,6 +14,7 @@ class Resource {
     this.category,
     required this.language,
     required this.accessType,
+    this.fileType,
   });
 
   factory Resource.fromJson(Map<String, dynamic> json) {
@@ -22,7 +24,8 @@ class Resource {
       authors: json['authors'] ?? '',
       category: json['category'],
       language: json['language'] ?? '',
-      accessType: json['access_type'],
+      accessType: json['access_type'] ?? 'public',
+      fileType: json['file_type'],
     );
   }
 }

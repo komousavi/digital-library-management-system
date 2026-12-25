@@ -7,6 +7,9 @@ import '../widgets/book_card.dart';
 import '../models/home_response.dart';
 import '../services/home_services.dart';
 import '../models/resource.dart';
+import 'advanced_search_screen.dart';
+import 'resource_list_screen.dart';
+import 'subscription_plans_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -192,12 +195,13 @@ class _HomeScreenState extends State<HomeScreen> {
     required String subtitle,
     required IconData icon,
     required bool isWide,
+    required VoidCallback onTap,
   }) {
     return LayeredCard(
       isWide: isWide,
       padding: const EdgeInsets.all(18),
       child: InkWell(
-        onTap: () {},
+        onTap: onTap,
         borderRadius: BorderRadius.circular(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -454,56 +458,82 @@ class _HomeScreenState extends State<HomeScreen> {
                           child: Column(
                             children: [
                               // Quick Access Cards
-                              isWide
-                                  ? Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.center,
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        SizedBox(
-                                          width: 350,
-                                          child: _buildQuickAccessCard(
-                                            title: 'کتاب‌های عمومی',
-                                            subtitle:
-                                                'کتاب‌های مورد علاقه‌ات را رایگان بخوان.',
-                                            icon: Icons.menu_book_rounded,
-                                            isWide: isWide,
-                                          ),
+                              GridView.count(
+                                crossAxisCount: 2,
+                                shrinkWrap: true,
+                                physics: const NeverScrollableScrollPhysics(),
+                                crossAxisSpacing: 20,
+                                mainAxisSpacing: 20,
+                                childAspectRatio: 2.9,
+                                children: [
+                                  _buildQuickAccessCard(
+                                    title: 'کتاب‌های عمومی',
+                                    subtitle:
+                                        'کتاب‌های مورد علاقه‌ات را رایگان بخوان.',
+                                    icon: Icons.menu_book_rounded,
+                                    isWide: true,
+                                    onTap: () {
+                                      Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (context) =>
+                                              const ResourceListScreen(
+                                                onlyPublic: true,
+                                              ),
                                         ),
-                                        const SizedBox(width: 30),
-                                        SizedBox(
-                                          width: 350,
-                                          child: _buildQuickAccessCard(
-                                            title: 'جست و جوی پیشرفته',
-                                            subtitle:
-                                                'محبوب‌ترین کتاب‌های کتابخانه را کشف کن.',
-                                            icon: Icons.manage_search_rounded,
-                                            isWide: isWide,
-                                          ),
+                                      );
+                                    },
+                                  ),
+                                  _buildQuickAccessCard(
+                                    title: 'جست‌وجوی پیشرفته',
+                                    subtitle:
+                                        'کتاب مورد نظرت را با فیلترها پیدا کن.',
+                                    icon: Icons.manage_search_rounded,
+                                    isWide: true,
+                                    onTap: () {
+                                      Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (context) =>
+                                              const AdvancedSearchScreen(),
                                         ),
-                                      ],
-                                    )
-                                  : Column(
-                                      children: [
-                                        _buildQuickAccessCard(
-                                          title: 'کتاب‌های رایگان',
-                                          subtitle:
-                                              'کتاب‌های مورد علاقه‌ات را رایگان بخوان.',
-                                          icon: Icons.menu_book_rounded,
-                                          isWide: isWide,
+                                      );
+                                    },
+                                  ),
+                                  _buildQuickAccessCard(
+                                    title: 'همه منابع',
+                                    subtitle:
+                                        'تمام منابع کتابخانه را مشاهده کن.',
+                                    icon: Icons.library_books_rounded,
+                                    isWide: true,
+                                    onTap: () {
+                                      Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (context) =>
+                                              const ResourceListScreen(),
                                         ),
-                                        const SizedBox(height: 20),
-                                        _buildQuickAccessCard(
-                                          title: 'کتاب‌های پرفروش',
-                                          subtitle:
-                                              'محبوب‌ترین کتاب‌های کتابخانه را کشف کن.',
-                                          icon: Icons.trending_up_rounded,
-                                          isWide: isWide,
+                                      );
+                                    },
+                                  ),
+                                  _buildQuickAccessCard(
+                                    title: 'خرید اشتراک',
+                                    subtitle:
+                                        'طرح‌های اشتراک کتابخانه را ببین.',
+                                    icon: Icons.card_membership_rounded,
+                                    isWide: true,
+                                    onTap: () {
+                                      Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (context) =>
+                                              const SubscriptionPlansScreen(),
                                         ),
-                                      ],
-                                    ),
-
+                                      );
+                                    },
+                                  ),
+                                ],
+                              ),
                               const SizedBox(height: 45),
 
                               // Home API Content

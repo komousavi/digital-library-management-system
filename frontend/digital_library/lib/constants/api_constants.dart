@@ -4,4 +4,7 @@ class ApiConstants {
   static const String homeEndpoint = '/api/home/';
 
   static String get homeUrl => '$baseUrl$homeEndpoint';
+  static const String resourcesEndpoint = '/api/resources/';
+
+  static String get resourcesUrl => '$baseUrl$resourcesEndpoint';
 }

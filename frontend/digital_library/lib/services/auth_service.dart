@@ -67,9 +67,14 @@ class AuthService {
         access: data['access'],
         refresh: data['refresh'],
       );
-    } else {
-      throw Exception(_getErrorMessage(data));
+      return;
     }
+
+    if (response.statusCode == 401) {
+      throw Exception('نام کاربری یا رمز عبور اشتباه است');
+    }
+
+    throw Exception(_getErrorMessage(data));
   }
 
   Future<bool> refreshAccessToken() async {
@@ -133,6 +138,37 @@ class AuthService {
     }
 
     return await TokenStorage.getAccessToken();
+  }
+
+  Future<Map<String, dynamic>> getProfile() async {
+    final accessToken = await getValidAccessToken();
+
+    if (accessToken == null) {
+      throw Exception('لطفاً دوباره وارد حساب کاربری شوید');
+    }
+
+    final url = Uri.parse('${ApiConstants.baseUrl}/api/auth/profile/');
+
+    final response = await http.get(
+      url,
+      headers: {
+        'Authorization': 'Bearer $accessToken',
+        'Content-Type': 'application/json',
+      },
+    );
+
+    final data = _decodeResponseBody(response.body);
+
+    if (response.statusCode == 200) {
+      return data;
+    }
+
+    if (response.statusCode == 401) {
+      await TokenStorage.deleteTokens();
+      throw Exception('نشست شما منقضی شده است. دوباره وارد شوید');
+    }
+
+    throw Exception(_getErrorMessage(data));
   }
 
   Future<void> register({
