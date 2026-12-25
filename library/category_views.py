@@ -4,6 +4,7 @@ from rest_framework.response import Response
 
 from accounts.permissions import IsAdminUserRole, IsLibrarianUserRole
 
+from .change_services import close_requests
 from .category_services import review_category, submit_category
 from .models import Category
 from .panel_serializers import (CategoryRejectSerializer,
@@ -50,7 +51,9 @@ class PanelCategoryDetailView(AdminWriteMixin,
     """GET / PATCH / PUT / DELETE /api/panel/categories/<id>/"""
 
     def perform_destroy(self, instance):
+        pk = instance.pk
         delete_category(instance)
+        close_requests("category", pk, self.request.user)
 
 
 class PanelCategoryRequestView(CategoryQueryMixin, generics.CreateAPIView):

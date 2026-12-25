@@ -192,12 +192,16 @@ class PanelCategorySerializer(serializers.ModelSerializer):
     # uniqueness is checked in validate_name() instead.
     name = serializers.CharField(max_length=120)
     resource_count = serializers.SerializerMethodField()
+    pending_change = serializers.SerializerMethodField()
 
     class Meta:
         model = Category
         fields = ("id", "name", "color", "resource_count", "status",
-                  "rejection_reason")
+                  "rejection_reason", "pending_change")
         read_only_fields = ("status", "rejection_reason")
+
+    def get_pending_change(self, category):
+        return getattr(category, "pending_change", None)
 
     def get_resource_count(self, category):
         # The list view annotates the count; create and update do not.

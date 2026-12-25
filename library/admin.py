@@ -2,14 +2,28 @@ from django.contrib import admin
 
 from .models import Author, Category, Publisher, Resource
 
+class KeepUsedItemsAdmin(admin.ModelAdmin):
+    """CR-05: an item with books cannot be deleted here either."""
+
+    def has_delete_permission(self, request, obj=None):
+        if obj is not None and obj.resources.exists():
+            return False
+        return super().has_delete_permission(request, obj)
+
+    def get_actions(self, request):
+        actions = super().get_actions(request)
+        actions.pop("delete_selected", None)   # it skips the check above
+        return actions
+
+
 @admin.register(Category)
-class CategoryAdmin(admin.ModelAdmin):
+class CategoryAdmin(KeepUsedItemsAdmin):
     list_display = ("name", "status", "requested_by")
     list_filter = ("status",)
 
 
 @admin.register(Author, Publisher)
-class ContributorAdmin(admin.ModelAdmin):
+class ContributorAdmin(KeepUsedItemsAdmin):
     list_display = ("name", "status", "requested_by")
     list_filter = ("status",)
     search_fields = ("name",)

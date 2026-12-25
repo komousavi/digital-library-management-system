@@ -5,6 +5,7 @@ from rest_framework.response import Response
 
 from accounts.permissions import IsAdminUserRole, IsLibrarianUserRole
 
+from .change_services import delete_item, rename_item, with_pending_change
 from .contributor_services import review_contributor, submit_contributor
 from .models import Author, Publisher
 from .search import normalize_text
@@ -17,6 +18,10 @@ class ContributorSerializer(serializers.Serializer):
     status = serializers.CharField(read_only=True)
     rejection_reason = serializers.CharField(read_only=True)
     resource_count = serializers.SerializerMethodField()
+    pending_change = serializers.SerializerMethodField()
+
+    def get_pending_change(self, item):
+        return getattr(item, "pending_change", None)
 
     def get_resource_count(self, item):
         count = getattr(item, "resource_count", None)
@@ -40,8 +45,9 @@ class ContributorListView(generics.ListAPIView):
 
     def get_queryset(self):
         user, params = self.request.user, self.request.query_params
-        queryset = self.model.objects.annotate(
-            resource_count=Count("resources")).order_by("name")
+        queryset = with_pending_change(
+            self.model.objects.annotate(resource_count=Count("resources")),
+            self.model._meta.model_name).order_by("name")
         if not user.is_admin():
             queryset = queryset.filter(
                 Q(status=self.model.Status.APPROVED) | Q(requested_by=user))
@@ -84,12 +90,56 @@ class ContributorReviewView(generics.GenericAPIView):
         return Response(ContributorSerializer(item).data)
 
 
+class ContributorDetailView(generics.GenericAPIView):
+    """
+    GET: librarian or admin. PATCH {"name"} and DELETE: admin only
+    (CR-03); librarians send a change request instead.
+    """
+    serializer_class = ContributorSerializer
+    model = None
+
+    def get_permissions(self):
+        if self.request.method in ("GET", "HEAD", "OPTIONS"):
+            return [IsLibrarianUserRole()]
+        return [IsLibrarianUserRole(), IsAdminUserRole()]
+
+    permission_classes = [IsLibrarianUserRole]
+
+    def get_queryset(self):
+        queryset = with_pending_change(
+            self.model.objects.all(), self.model._meta.model_name)
+        user = self.request.user
+        if not user.is_admin():
+            queryset = queryset.filter(
+                Q(status=self.model.Status.APPROVED) | Q(requested_by=user))
+        return queryset
+
+    def get(self, request, pk):
+        return Response(self.get_serializer(self.get_object()).data)
+
+    def patch(self, request, pk):
+        body = self.get_serializer(data=request.data)
+        body.is_valid(raise_exception=True)
+        item = rename_item(
+            self.model._meta.model_name, self.get_object(),
+            body.validated_data["name"])
+        return Response(self.get_serializer(item).data)
+
+    def delete(self, request, pk):
+        delete_item(
+            self.model._meta.model_name, self.get_object(), request.user)
+        return Response(status=204)
+
+
 def contributor_urls():
     """(path, view, name) for both kinds."""
     for kind, model in (("author", Author), ("publisher", Publisher)):
         yield (f"panel/{kind}s/",
                ContributorListView.as_view(model=model),
                f"panel-{kind}-list")
+        yield (f"panel/{kind}s/<int:pk>/",
+               ContributorDetailView.as_view(model=model),
+               f"panel-{kind}-detail")
         yield (f"panel/{kind}-requests/",
                ContributorRequestView.as_view(model=model),
                f"panel-{kind}-request")
