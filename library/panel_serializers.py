@@ -4,7 +4,8 @@ from rest_framework import serializers
 
 from .book_fields import clean_isbn, year_range
 from .category_services import approved_categories, category_name_taken
-from .models import Category, Resource, ResourceFile
+from .models import (Author, Category, Publisher, Resource,
+                     ResourceFile)
 from .panel_services import (cleared_published_fields,
                              file_status, publication_problems)
 
@@ -50,6 +51,14 @@ class PanelResourceSerializer(serializers.ModelSerializer):
     categories = serializers.PrimaryKeyRelatedField(
         queryset=approved_categories(), many=True, required=False)
     category_name = serializers.SerializerMethodField()
+    # AP-04: only approved authors and publishers can be selected.
+    author_ids = serializers.PrimaryKeyRelatedField(
+        source="author_list", many=True, required=False,
+        queryset=Author.objects.filter(status=Author.Status.APPROVED))
+    publisher = serializers.PrimaryKeyRelatedField(
+        allow_null=True, required=False,
+        queryset=Publisher.objects.filter(status=Publisher.Status.APPROVED))
+    publisher_name = serializers.StringRelatedField(source="publisher")
     file_status = serializers.SerializerMethodField()
     # longer than the column: hyphens are removed before saving
     isbn = serializers.CharField(
@@ -58,14 +67,15 @@ class PanelResourceSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Resource
-        fields = ("id", "title", "authors", "category", "category_name",
+        fields = ("id", "title", "authors", "author_ids", "publisher",
+                  "publisher_name", "category", "category_name",
                   "categories",
                   "summary", "isbn", "edition", "publication_year",
                   "publication_calendar", "cover_url", "language",
                   "description", "keywords", "file_type", "file_status",
                   "access_type", "visibility", "is_featured", "status",
                   "created_at")
-        read_only_fields = ("id", "status", "created_at")
+        read_only_fields = ("id", "authors", "status", "created_at")
 
     def get_category_name(self, resource):
         return resource.category.name if resource.category else None
@@ -110,6 +120,9 @@ class PanelResourceSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({
                 "status": "The status cannot be set here. "
                           "Use the publish and archive actions."})
+        if "authors" in self.initial_data:
+            raise serializers.ValidationError({
+                "authors": "Choose authors with author_ids."})
         self._validate_year(attrs)
         if "category" in attrs:
             if "categories" in attrs:
@@ -155,12 +168,13 @@ class PanelPreviewSerializer(serializers.ModelSerializer):
     missing before it can be published."""
     category = serializers.StringRelatedField()
     categories = serializers.StringRelatedField(many=True)
+    publisher = serializers.StringRelatedField()
     publication = serializers.SerializerMethodField()
 
     class Meta:
         model = Resource
-        fields = ("id", "title", "authors", "category", "categories",
-                  "language", "description", "keywords", "file_type", "access_type",
+        fields = ("id", "title", "authors", "publisher", "category",
+                  "categories", "language", "description", "keywords", "file_type", "access_type",
                   "visibility", "is_featured", "summary", "isbn", "edition",
                   "publication_year", "publication_calendar", "publication")
 

@@ -2,6 +2,9 @@
 from django.conf import settings
 from django.core.validators import RegexValidator
 from django.db import models
+from django.db.models.signals import (m2m_changed, post_delete, post_save,
+                                      pre_delete)
+from django.dispatch import receiver
 
 from .book_fields import CALENDARS, cover_storage, to_gregorian_year
 from .file_rules import book_path, book_storage
@@ -47,6 +50,48 @@ class Category(models.Model):
 
     def __str__(self):
         return self.name
+
+
+class Contributor(models.Model):
+    """Shared fields of authors and publishers (AP-01 to AP-03)."""
+
+    class Status(models.TextChoices):
+        APPROVED = "approved", "تأییدشده"
+        PENDING = "pending", "در انتظار تأیید"
+        REJECTED = "rejected", "ردشده"
+
+    name = models.CharField(max_length=200)
+    # Unique ignoring case, half-spaces and Arabic/Persian letters.
+    name_norm = models.CharField(max_length=200, unique=True, editable=False)
+    status = models.CharField(
+        max_length=10, choices=Status.choices, default=Status.APPROVED)
+    requested_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True,
+        on_delete=models.SET_NULL, related_name="+")
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True,
+        on_delete=models.SET_NULL, related_name="+")
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    rejection_reason = models.CharField(max_length=300, blank=True)
+
+    class Meta:
+        abstract = True
+        ordering = ["name"]
+
+    def save(self, *args, **kwargs):
+        self.name_norm = normalize_text(self.name)[:200]
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return self.name
+
+
+class Author(Contributor):
+    pass
+
+
+class Publisher(Contributor):
+    pass
 
 
 class Resource(models.Model):
@@ -103,7 +148,13 @@ class Resource(models.Model):
         blank=True,
     )
 
-    authors = models.CharField(max_length=300, blank=True)
+    # Filled from author_list; kept for display, search and sorting.
+    authors = models.TextField(blank=True)
+    author_list = models.ManyToManyField(
+        Author, blank=True, related_name="resources")
+    publisher = models.ForeignKey(
+        Publisher, null=True, blank=True, on_delete=models.PROTECT,
+        related_name="resources")
 
     categories = models.ManyToManyField(
         Category, blank=True, related_name="resources")
@@ -270,3 +321,45 @@ class ResourceFile(models.Model):
 
     def __str__(self):
         return f"{self.resource} v{self.version}"
+
+
+# ------------------------------------------------------------------
+# Keep Resource.authors equal to the names in Resource.author_list.
+# ------------------------------------------------------------------
+
+def sync_authors_text(resources):
+    for resource in resources:
+        resource.authors = "، ".join(
+            Author.objects.filter(resources=resource)
+            .order_by("name").values_list("name", flat=True))
+        resource.save(update_fields=["authors"])
+
+
+@receiver(m2m_changed, sender=Resource.author_list.through)
+def authors_changed(sender, instance, action, reverse, pk_set, **kwargs):
+    if reverse and action == "pre_clear":
+        instance._linked = list(instance.resources.all())
+    if action not in ("post_add", "post_remove", "post_clear"):
+        return
+    if not reverse:
+        sync_authors_text([instance])
+    elif action == "post_clear":
+        sync_authors_text(instance._linked)
+    else:
+        sync_authors_text(Resource.objects.filter(pk__in=pk_set))
+
+
+@receiver(post_save, sender=Author)
+def author_renamed(sender, instance, created, **kwargs):
+    if not created:
+        sync_authors_text(instance.resources.all())
+
+
+@receiver(pre_delete, sender=Author)
+def remember_books(sender, instance, **kwargs):
+    instance._linked = list(instance.resources.all())
+
+
+@receiver(post_delete, sender=Author)
+def author_deleted(sender, instance, **kwargs):
+    sync_authors_text(instance._linked)

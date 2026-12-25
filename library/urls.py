@@ -4,6 +4,7 @@ from . import panel_views as panel
 from .category_views import (PanelCategoryApproveView, PanelCategoryDetailView,
                              PanelCategoryListView, PanelCategoryRejectView,
                              PanelCategoryRequestView)
+from .contributor_views import contributor_urls
 from .cover_views import PanelResourceCoverView, ResourceCoverView
 from .file_views import (PanelResourceFileRetryView,
                          PanelResourceFileVersionsView, PanelResourceFileView,
@@ -60,3 +61,5 @@ urlpatterns = [
     path("panel/categories/<int:pk>/", PanelCategoryDetailView.as_view(),
          name="panel-category-detail"),
 ]
+urlpatterns += [path(route, view, name=name)
+                for route, view, name in contributor_urls()]

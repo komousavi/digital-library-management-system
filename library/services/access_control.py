@@ -35,7 +35,8 @@ def visible_resources(user):
     for users with valid researcher access. access_type does NOT hide
     anything: everyone sees every public book, even if reading it needs a
     subscription."""
-    return _visible_base(user).prefetch_related("categories")
+    return _visible_base(user).select_related(
+        "publisher").prefetch_related("categories", "author_list")
 
 
 def visible_categories(user):

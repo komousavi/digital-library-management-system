@@ -12,7 +12,8 @@ from django.core.management.base import BaseCommand
 from django.utils import timezone
 
 from access.models import ResearcherAccess, Subscription, SubscriptionPlan
-from library.models import Category, Resource
+from library.models import Author, Category, Resource
+from library.search import normalize_text
 
 R = Resource
 BOOKS = [
@@ -46,11 +47,16 @@ class Command(BaseCommand):
         for (title, authors, cat, featured, status, access, vis, ftype,
              keywords, description) in BOOKS:
             resource, _ = Resource.objects.update_or_create(title=title, defaults=dict(
-                authors=authors, is_featured=featured,
+                is_featured=featured,
                 language="fa", status=status, access_type=access,
                 visibility=vis, file_type=ftype, keywords=keywords,
                 description=description))
             resource.categories.set([cats[cat]])
+            if authors:
+                author, _ = Author.objects.get_or_create(
+                    name_norm=normalize_text(authors),
+                    defaults={"name": authors})
+                resource.author_list.set([author])
 
         basic, _ = SubscriptionPlan.objects.update_or_create(
             name="پایه", defaults=dict(

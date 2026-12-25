@@ -19,6 +19,7 @@ TEXT_PARAMS = {
     "search": "title_norm",        # basic search (title only)
     "title": "title_norm",         # advanced search fields
     "author": "authors_norm",
+    "publisher": "publisher__name_norm",
     "keywords": "keywords_norm",
     "description": "description_norm",
 }
