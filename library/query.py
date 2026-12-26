@@ -85,7 +85,8 @@ def build_resource_queryset(base, params):
     category = params.get("category")
     if category is not None:
         ids = _split(category)
-        if not ids or not all(i.isascii() and i.isdigit() for i in ids):
+        if not ids or not all(
+                i.isascii() and i.isdigit() and len(i) <= 18 for i in ids):
             errors["category"] = ("Category must be a number "
                                   "(or a comma separated list of numbers).")
         else:
