@@ -436,7 +436,7 @@ def build_panel_queryset(base, params):
         ids = _split(category)
 
         if not ids or not all(
-            item.isascii() and item.isdigit()
+            item.isascii() and item.isdigit() and len(item) <= 18
             for item in ids
         ):
             errors["category"] = (
