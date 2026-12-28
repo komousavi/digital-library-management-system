@@ -28,7 +28,18 @@ number gives `400`: `{"category": "..."}`. An unknown id gives an empty list.
 ## Other parameters
 `search`, `title`, `author`, `publisher`, `keywords`, `description`,
 `language`, `access_type`, `year_from`, `year_to` (with `calendar`),
-`ordering` (`newest`, `oldest`, `title`, `-title`, `year`, `-year`).
+`ordering` (`newest`, `oldest`, `title`, `-title`, `year`, `-year`,
+`relevance`).
+
+**Relevance (ASB-15):** `?ordering=relevance` with a text parameter puts the best
+match first: a whole-title match, then a title that starts with the words, then
+matches in the author, publisher, keywords and description (in that order of
+weight). Ties: newest first. With no text parameter it is the same as `newest`.
+
+**Year range (ASB-22):** `year_from` / `year_to` must be real years in the given
+`calendar` (Gregorian 1000 up to this year; Jalali 379 up to this year minus 621)
+and `year_from` must not be after `year_to`. Otherwise `400`, e.g.
+`{"year_from": "Must be between 1000 and 2026."}`.
 
 ## `GET /api/resources/<id>/` (RL-07)
 The card fields and `category_id`, `description`, `keywords`, `isbn`,

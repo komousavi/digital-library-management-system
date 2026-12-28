@@ -52,7 +52,8 @@ class ResourceListView(generics.ListAPIView):
       ?search=word          basic search in the title
       ?title= ?author= ?publisher= ?keywords= ?description=    advanced text search
       ?category=1,2  ?language=fa,en  ?file_type=pdf  ?access_type=public
-      ?ordering=newest|oldest|title|-title
+      ?ordering=newest|oldest|title|-title|year|-year|relevance
+      ?year_from= ?year_to= (with ?calendar=gregorian|jalali)
       ?page=2  ?page_size=10
     Different parameters are combined with AND; several values inside one
     parameter (1,2) are combined with OR.
