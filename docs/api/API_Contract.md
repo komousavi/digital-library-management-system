@@ -3,8 +3,8 @@
 
 | | |
 |---|---|
-| **Version** | 0.4 (Sprint 3 library: book fields, authors, publisher, categories, search) |
-| **Last updated** | 2026-12-29 |
+| **Version** | 0.5 (adds the language list) |
+| **Last updated** | 2026-12-30 |
 | **Backend** | Django 6 + Django REST Framework, JWT (SimpleJWT), SQLite for local development |
 | **Apps covered** | `accounts` (users, login), `library` (books, home, search), `access` (subscriptions, researcher access) |
 | **Status** | Library examples (sections 4.4, 4.6, 4.7) were copied from the running server with the sample data of `python manage.py seed_library`. |
@@ -107,6 +107,7 @@ Always check the HTTP status code first, then the shape.
 | 12 | GET | `/api/subscription-plans/` | No | Access |
 | 13 | GET | `/api/subscriptions/me/` | Yes | Access |
 | 14 | GET | `/api/researcher-access/me/` | Yes | Access |
+| 15 | GET | `/api/languages/` | No | Library |
 
 **Librarian and admin panel (`/api/panel/...`)** is documented in separate files in `docs/api/`: `book_form.md` (add and edit a book, cover), `file_management.md` (book files, upload rules), `categories.md`, `authors_publishers.md`, `change_requests.md`, `librarian_profile.md`, and `resource_list.md` (short summary of 4.6 and 4.7). They are written by Backend B and are not repeated here. Panel endpoints need a LIBRARIAN or ADMIN token.
 
@@ -612,6 +613,24 @@ The picture named by `cover_url`. No token needed. Success: `200` with the image
 
 ---
 
+### 4.9 Languages — `GET /api/languages/`
+
+The languages that the books in the library use, for the language filter of the resources screen. No parameters, no token needed.
+
+```json
+["fa"]
+```
+
+(With sample data from `seed_library` every book is Persian, so the list has only `fa`. Real data may give for example `["ar", "en", "fa"]`.)
+
+- A plain list of codes, **alphabetical**, in lower case: the same form `?language=` expects (4.6), so a code from this list can be sent back unchanged.
+- Built from the database on every request: empty values and duplicates are left out, and a language of a newly added book appears by itself.
+- Only books the user may **see** (4.1) count. A language used only by drafts, archived books or research books the user cannot see is not listed.
+- No books (or none with a language): `200` and `[]`.
+- **Errors:** 401 (invalid or expired token sent), 405 (non-GET).
+
+---
+
 ## 5. Subscriptions and researcher access
 
 ### 5.1 Plans — `GET /api/subscription-plans/`
@@ -766,3 +785,4 @@ One sentence: what it does and who may call it.
 | 2026-12-20 | 0.2.1 | Login contract reviewed against the running API (BF-03): added blank-field and 405 errors and notes for the Flutter app. Registration: added duplicate-email error and the English password message (BF-01). Logout: documented token ownership behaviour (BF-08). |
 | 2026-12-22 | 0.3 | Merged the Sprint 2 bug-fix updates (accounts: BF-01, BF-03, BF-08) with the Sprint 3 library and access sections. |
 | 2026-12-29 | 0.4 | Book cards and details now carry `author_list`, `publisher`, `categories`, `summary`, publication year and calendar, `cover_url`; details also `isbn` and `edition`. New list parameters `publisher`, `year_from`, `year_to`, `calendar` and new `ordering` values `year`, `-year`, `relevance`; year range checks. Added the cover endpoint (4.8). Sections 6 and 7 updated; panel documents listed under the endpoint index. |
+| 2026-12-30 | 0.5 | Added `GET /api/languages/` (4.9). Confirmed with tests that the list filters combine as described in 4.6 (AND between parameters, OR inside one, year range in the chosen calendar, `count` and paging follow the filters). |
