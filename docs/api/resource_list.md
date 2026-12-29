@@ -46,3 +46,6 @@ The card fields and `category_id`, `description`, `keywords`, `isbn`,
 `edition`, `visibility`, `created_at`, `can_read`, `can_read_reason`,
 `can_download`, `can_download_reason`.
 A hidden book and a missing book both give `404`.
+
+## `GET /api/languages/`
+Open to guests. A sorted list of lower case language codes used by the books the user can see, e.g. `["ar", "en", "fa"]`. Empty and repeated values are left out; a new language appears by itself. Each code works as `?language=`.

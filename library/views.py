@@ -76,3 +76,18 @@ class ResourceDetailView(generics.RetrieveAPIView):
 
     def get_queryset(self):
         return visible_resources(self.request.user)
+
+
+class LanguageListView(APIView):
+    """GET /api/languages/ - the languages used by the books this user can
+    see, e.g. ["ar", "en", "fa"]. Built from the database, so a new language
+    appears by itself. Lower case (the same form ?language= expects),
+    no empty values, no duplicates, alphabetical. Open to guests. Languages
+    of hidden books (drafts, research-only) are not revealed."""
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        values = visible_resources(request.user).exclude(
+            language="").values_list("language", flat=True).distinct()
+        return Response(sorted({v.strip().lower() for v in values
+                                if v and v.strip()}))
